@@ -27,7 +27,7 @@
     var st = (t['surveillance:type'] || '').toLowerCase();
     var enf = (t.enforcement || '').toLowerCase();
     var who = [t.manufacturer, t.brand, t.operator, t.name].join(' ');
-    if (t.amenity === 'police' || (t.police && t.police !== 'no')) return 'police';
+    if (t.amenity === 'police') return 'police';
     if (t.highway === 'speed_camera' || enf === 'maxspeed' || enf === 'average_speed') return 'speed';
     if (enf === 'traffic_signals' || t.red_light_camera === 'yes') return 'redlight';
     if (st === 'alpr' || st === 'anpr' || /flock|alpr|license plate|licence plate/i.test(who)) return 'alpr';
@@ -45,7 +45,6 @@
     var bb = '(' + s + ',' + w + ',' + n + ',' + e + ')';
     return '[out:json][timeout:25];(' +
       'nwr["amenity"="police"]' + bb + ';' +
-      'nwr["police"]' + bb + ';' +
       'node["highway"="speed_camera"]' + bb + ';' +
       'node["man_made"="surveillance"]' + bb + ';' +
       'relation["type"="enforcement"]' + bb + ';' +
@@ -148,11 +147,65 @@
     emit(); pump();
   }
 
+  // ---------- checks: checked stations, state camera ban, spots hidden by the user ----------
+  var V = window.RLM_VERIFIED || { police: [], AREA: null, MS: [] };
+  var HIDE = 'rlm:hidden:v1', GEO = 'rlm:geo:v1:';
+  function inArea(it) { var a = V.AREA; return a && it.lat >= a[0] && it.lat <= a[2] && it.lon >= a[1] && it.lon <= a[3]; }
+  function inPoly(lat, lon, poly) {
+    var inside = false;
+    for (var i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      var yi = poly[i][0], xi = poly[i][1], yj = poly[j][0], xj = poly[j][1];
+      if (((yi > lat) !== (yj > lat)) && (lon < (xj - xi) * (lat - yi) / (yj - yi) + xi)) inside = !inside;
+    }
+    return inside;
+  }
+  function hidden() { try { return JSON.parse(localStorage.getItem(HIDE) || '{}'); } catch (e) { return {}; } }
+  function hide(id) { var h = hidden(); h[id] = Date.now(); try { localStorage.setItem(HIDE, JSON.stringify(h)); } catch (e) {} emit(); }
+  function unhideAll() { try { localStorage.removeItem(HIDE); } catch (e) {} emit(); }
+  var dropped = { police: 0, banned: 0, hidden: 0 };
+
+  var checked = [];   // geocoded checked stations
+  function geocodeChecked() {
+    var list = V.police || [], i = 0;
+    function next() {
+      if (i >= list.length) return;
+      var v = list[i++], key = GEO + v.id + ':' + v.street;
+      var hit = null;
+      try { hit = JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) {}
+      if (hit) { add(v, hit); next(); return; }
+      var url = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=us' +
+        '&street=' + encodeURIComponent(v.street) + '&city=' + encodeURIComponent(v.city) +
+        '&state=Mississippi&postalcode=' + encodeURIComponent(v.zip);
+      fetch(url).then(function (r) { return r.json(); }).then(function (rows) {
+        if (rows && rows[0]) {
+          var g = { lat: +rows[0].lat, lon: +rows[0].lon, exact: !/road|postcode|city|town|village|hamlet|county|state|suburb|neighbourhood/.test(rows[0].addresstype || 'road') };
+          try { localStorage.setItem(key, JSON.stringify(g)); } catch (e) {}
+          add(v, g);
+        }
+      }).catch(function () {}).then(function () { setTimeout(next, 1100); }); // Nominatim: max 1 request a second
+    }
+    function add(v, g) {
+      checked.push({ id: 'v-' + v.id, kind: 'police', lat: g.lat, lon: g.lon, name: v.name, op: '',
+        verified: true, exact: !!g.exact, address: v.street + ', ' + v.city + ', MS ' + v.zip, phone: v.phone || '',
+        source: v.source, osm: '' });
+      emit();
+    }
+    next();
+  }
+
   function all() {
-    var out = [], seen = {};
+    var out = [], seen = {}, h = hidden();
+    dropped = { police: 0, banned: 0, hidden: 0 };
     Object.keys(mem).forEach(function (c) {
-      mem[c].forEach(function (it) { if (!seen[it.id]) { seen[it.id] = 1; out.push(it); } });
+      mem[c].forEach(function (it) {
+        if (seen[it.id]) return; seen[it.id] = 1;
+        if (h[it.id]) { dropped.hidden++; return; }
+        if (it.kind === 'police' && (V.police || []).length && inArea(it)) { dropped.police++; return; }
+        if ((it.kind === 'speed' || it.kind === 'redlight') && V.MS && V.MS.length && inPoly(it.lat, it.lon, V.MS)) { dropped.banned++; return; }
+        out.push(it);
+      });
     });
+    checked.forEach(function (it) { if (!h[it.id]) out.push(it); });
     return out;
   }
 
@@ -177,8 +230,11 @@
       }).catch(function () { return null; });
   }
 
+  geocodeChecked();
+
   R.spots = {
     KINDS: KINDS, load: load, all: all, status: status, speedLimit: speedLimit, classify: classify,
+    hide: hide, unhideAll: unhideAll, dropped: function () { return dropped; }, verified: V,
     onChange: function (f) { listeners.push(f); }
   };
 })(window.RLM = window.RLM || {});

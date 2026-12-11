@@ -18,9 +18,15 @@ A GTA-style real-life GPS map that runs in your phone's browser and installs lik
 |---|---|---|
 | Your position, speed, heading | Live | Your phone's GPS and compass |
 | Map, roads, 3D buildings | Fixed map | OpenFreeMap vector tiles from OpenStreetMap |
-| Police stations, cameras | Fixed spots | OpenStreetMap via the Overpass API, saved on the phone for 12 hours |
+| Police stations on the Mississippi Coast | Checked | Each agency's own website (`js/verified.js`), checked Dec 11, 2026; placed on the map with Nominatim |
+| Police stations elsewhere, cameras | Fixed spots | OpenStreetMap via the Overpass API, saved on the phone for 12 hours |
+| Businesses and places | Fixed map | OpenStreetMap names in the map tiles |
 | Speed limit | Fixed | `maxspeed` on the nearest OpenStreetMap road (often missing) |
 | Driver reports | Live | This phone only, or shared through Firebase once set up |
+
+Mississippi law (Miss. Code § 17-25-19) bans speed and red-light cameras, so mapped ones inside Mississippi are left out. Flock plate readers are allowed and do show; Bay St. Louis approved Flock cameras at busy intersections in 2024.
+
+Any pin can be hidden with **Wrong spot, hide it**; **Settings > Show hidden spots** brings them back.
 
 There is no public live feed of where police cars are, so the app never shows patrol car positions. Police markers with a red/blue badge are driver reports.
 
@@ -99,6 +105,7 @@ real-life-map/
 ├── js/config.js             Firebase settings for shared reports (off by default)
 ├── js/style.js              map look for each theme, 2D and 3D layers
 ├── js/blips.js              map icons drawn in code
+├── js/verified.js           checked police stations (Coast) and the Mississippi camera ban
 ├── js/spots.js              police and camera spots from OpenStreetMap
 ├── js/reports.js            driver reports, local or Firestore
 ├── js/app.js                GPS, HUD, alerts, wanted stars, search, waypoint

@@ -149,6 +149,29 @@
         'fill-extrusion-opacity': 0.92
       } });
 
+    // businesses and places (OpenMapTiles poi layer); police come from the checked list instead
+    var group = ['match', ['get', 'class'],
+      ['restaurant', 'fast_food', 'cafe', 'bar', 'beer', 'ice_cream', 'bakery'], '#ff9e3d',
+      ['fuel'], '#ffd400',
+      ['hospital', 'pharmacy', 'doctors', 'dentist', 'veterinary'], '#ff4d6d',
+      ['lodging', 'campsite'], '#b78cff',
+      ['school', 'college', 'library', 'kindergarten'], '#9be15d',
+      ['bank', 'atm'], '#2bdc6a',
+      ['town_hall', 'post', 'fire_station', 'courthouse', 'prison'], '#c0c7d0',
+      ['place_of_worship', 'cemetery'], '#9aa4b1',
+      ['attraction', 'museum', 'park', 'beach', 'marina', 'harbor', 'stadium', 'theatre', 'cinema', 'zoo'], '#2ff3e0',
+      '#4fa3ff'];
+    var poiFilter = ['all', ['!=', ['get', 'class'], 'police'], ['has', 'name']];
+    layers.push({ id: 'poi-dot', type: 'circle', source: 'omt', 'source-layer': 'poi', minzoom: 14,
+      filter: ['all', poiFilter, ['any', ['>=', ['zoom'], 16], ['<=', ['coalesce', ['get', 'rank'], 99], 20]]],
+      paint: { 'circle-color': group, 'circle-radius': ['interpolate', ['linear'], ['zoom'], 14, 2.5, 17, 5],
+        'circle-stroke-color': p.labelHalo, 'circle-stroke-width': 1.2, 'circle-pitch-alignment': 'viewport' } });
+    layers.push({ id: 'poi-label', type: 'symbol', source: 'omt', 'source-layer': 'poi', minzoom: 15,
+      filter: ['all', poiFilter, ['any', ['>=', ['zoom'], 16.5], ['<=', ['coalesce', ['get', 'rank'], 99], 20]]],
+      layout: { 'text-field': ['coalesce', ['get', 'name:en'], ['get', 'name']], 'text-font': FONT, 'text-size': 11.5,
+        'text-anchor': 'left', 'text-offset': [0.8, 0], 'text-max-width': 9, 'text-optional': true, 'text-padding': 3 },
+      paint: { 'text-color': theme === 'day' ? '#333' : group, 'text-halo-color': p.labelHalo, 'text-halo-width': 1.4 } });
+
     // labels
     layers.push({ id: 'water-name', type: 'symbol', source: 'omt', 'source-layer': 'water_name', minzoom: 9,
       layout: { 'text-field': ['coalesce', ['get', 'name:en'], ['get', 'name']], 'text-font': ['Noto Sans Italic'],

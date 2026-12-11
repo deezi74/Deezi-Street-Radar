@@ -117,7 +117,8 @@
     var s = map.getSource('spots'); if (!s) return;
     s.setData(fc(visibleSpots().map(function (it) {
       return { type: 'Feature', geometry: { type: 'Point', coordinates: [it.lon, it.lat] },
-        properties: { id: it.id, kind: it.kind, name: it.name, op: it.op, osm: it.osm } };
+        properties: { id: it.id, kind: it.kind, name: it.name, op: it.op, osm: it.osm, verified: it.verified ? 1 : 0,
+          exact: it.exact ? 1 : 0, address: it.address || '', phone: it.phone || '', source: it.source || '' } };
     })));
     var st = R.spots.status;
     $('barData').style.width = st.error ? '15%' : st.loading ? '55%' : (R.spots.all().length ? '100%' : '35%');
@@ -150,13 +151,31 @@
   map.on('click', 'spots', function (e) {
     var p = e.features[0].properties, k = KINDS[p.kind];
     var box = el('div', 'pop');
-    var b = el('b', null, p.name); box.appendChild(b);
-    var line = el('div', 'small', k.name.replace(/s$/, '')); line.appendChild(tag('fixed', 'FIXED SPOT')); box.appendChild(line);
-    if (p.op) box.appendChild(el('div', 'small', 'Operator: ' + p.op));
+    box.appendChild(el('b', null, p.name));
+    var line = el('div', 'small', k.name.replace(/s$/, ''));
+    line.appendChild(tag(+p.verified ? 'live' : 'fixed', +p.verified ? 'CHECKED' : 'MAPPED SPOT')); box.appendChild(line);
+    if (+p.verified) {
+      box.appendChild(el('div', 'small', p.address));
+      if (p.phone) box.appendChild(el('div', 'small', 'Non-emergency: ' + p.phone));
+      box.appendChild(el('div', 'small', 'Address from the agency\'s own website, checked ' + R.spots.verified.checked + '.' +
+        (+p.exact ? '' : ' The pin may sit on the street rather than the building.')));
+      var src = el('a', 'small', 'Agency website'); src.href = p.source; src.target = '_blank'; src.rel = 'noopener'; box.appendChild(src);
+      box.appendChild(document.createTextNode(' · '));
+      var dir = el('a', 'small', 'Directions');
+      dir.href = 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(p.address);
+      dir.target = '_blank'; dir.rel = 'noopener'; box.appendChild(dir);
+    } else {
+      if (p.op) box.appendChild(el('div', 'small', 'Operator: ' + p.op));
+      box.appendChild(el('div', 'small', 'Mapped by OpenStreetMap volunteers, so it can be out of date.'));
+      var a = el('a', 'small', 'See or fix it on OpenStreetMap'); a.href = p.osm; a.target = '_blank'; a.rel = 'noopener';
+      box.appendChild(a);
+    }
     if (S.pos) box.appendChild(el('div', 'small', fmtDist(dist(S.pos, { lat: e.lngLat.lat, lon: e.lngLat.lng })) + ' away'));
-    var a = el('a', 'small', 'See or fix it on OpenStreetMap'); a.href = p.osm; a.target = '_blank'; a.rel = 'noopener';
-    box.appendChild(a);
-    new maplibregl.Popup({ offset: 14 }).setLngLat(e.lngLat).setDOMContent(box).addTo(map);
+    var bs = el('div', 'btns');
+    var hideB = el('button', 'btn ghost', 'Wrong spot, hide it');
+    hideB.onclick = function () { R.spots.hide(p.id); pop.remove(); toast('Hidden on this phone. Settings can bring it back.'); };
+    bs.appendChild(hideB); box.appendChild(bs);
+    var pop = new maplibregl.Popup({ offset: 14 }).setLngLat(e.lngLat).setDOMContent(box).addTo(map);
   });
   map.on('click', 'reps', function (e) {
     var p = e.features[0].properties, t = TYPES[p.type];
@@ -171,7 +190,18 @@
     bs.appendChild(gone); box.appendChild(bs);
     var popup = new maplibregl.Popup({ offset: [0, -28] }).setLngLat(e.lngLat).setDOMContent(box).addTo(map);
   });
-  ['spots', 'reps'].forEach(function (l) {
+  map.on('click', 'poi-dot', function (e) {
+    var f = e.features[0], p = f.properties, c = f.geometry.coordinates;
+    var box = el('div', 'pop');
+    box.appendChild(el('b', null, p['name:en'] || p.name));
+    var kind = String(p.subclass || p.class || '').replace(/_/g, ' ');
+    if (kind) box.appendChild(el('div', 'small', kind.charAt(0).toUpperCase() + kind.slice(1)));
+    var dir = el('a', 'small', 'Directions');
+    dir.href = 'https://www.google.com/maps/dir/?api=1&destination=' + c[1].toFixed(6) + ',' + c[0].toFixed(6);
+    dir.target = '_blank'; dir.rel = 'noopener'; box.appendChild(dir);
+    new maplibregl.Popup({ offset: 8 }).setLngLat(c).setDOMContent(box).addTo(map);
+  });
+  ['spots', 'reps', 'poi-dot'].forEach(function (l) {
     map.on('mouseenter', l, function () { map.getCanvas().style.cursor = 'pointer'; });
     map.on('mouseleave', l, function () { map.getCanvas().style.cursor = ''; });
   });
@@ -478,6 +508,9 @@
       demo.onclick = function () { closeSheet(); if (S.demo) { stopDemo(); S.pos = null; } else startDemo(); };
       var clr = el('button', 'btn ghost', 'Clear my reports');
       clr.onclick = function () { R.reports.clearMine(); toast('Your reports on this phone are cleared.'); closeSheet(); };
+      var unhide = el('button', 'btn ghost', 'Show hidden spots');
+      unhide.onclick = function () { R.spots.unhideAll(); toast('Hidden spots are back.'); closeSheet(); };
+      bs.appendChild(unhide);
       var about = el('button', 'btn ghost', 'About the data');
       about.onclick = openAbout;
       bs.appendChild(demo); bs.appendChild(clr); bs.appendChild(about); b.appendChild(bs);
@@ -495,7 +528,9 @@
   function openAbout() {
     openSheet('Where the data comes from', function (b) {
       [['Map and 3D buildings', 'OpenFreeMap vector tiles built from OpenStreetMap. Building heights come from OpenStreetMap, so some buildings are flat or missing.'],
-       ['Police stations and cameras', 'FIXED spots people mapped in OpenStreetMap: police stations, speed cameras, red-light cameras, license plate readers such as Flock, traffic and other cameras. Loaded live from the Overpass API and saved on this phone for 12 hours. Some real cameras are not mapped yet; you can add them on OpenStreetMap.'],
+       ['Police stations', 'On the Mississippi Coast (Hancock County and Pass Christian), police stations come from each agency\'s own website, checked ' + R.spots.verified.checked + ', and are marked CHECKED. Elsewhere they come from OpenStreetMap, which volunteers keep up, so some can be out of date. Tap Wrong spot on any pin to hide it.'],
+       ['Cameras', 'Spots people mapped in OpenStreetMap: plate readers such as Flock, traffic and other cameras. Mississippi law bans speed and red-light cameras, so mapped ones inside Mississippi are left out. Loaded live and saved on this phone for 12 hours. Many real cameras are not mapped yet.'],
+       ['Businesses and places', 'Names and icons come from the OpenStreetMap map tiles. A business that closed or moved shows until someone updates OpenStreetMap.'],
        ['Police cars', 'No public live feed of police car positions exists, so the app never shows where patrol cars are. Police markers with a badge are reports from drivers and fade after an hour.'],
        ['Driver reports', R.reports.shared() ? 'Shared through this app\'s own Firebase database. Anyone using the app sees them near where they were reported.' : 'Kept on this phone only. Sharing between drivers turns on once a Firebase project is added (see README).'],
        ['Speed limit', 'The posted limit tagged on the nearest road in OpenStreetMap. Many roads have none, so trust real signs.'],

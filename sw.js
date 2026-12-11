@@ -1,6 +1,6 @@
 /* Deezi Street Radar service worker: app works offline, recent map tiles are kept. */
-var SHELL = 'rlm-shell-v1', TILES = 'rlm-tiles-v1', MAX_TILES = 1500;
-var FILES = ['./', 'index.html', 'css/app.css', 'js/config.js', 'js/style.js', 'js/blips.js', 'js/spots.js',
+var SHELL = 'rlm-shell-v2', TILES = 'rlm-tiles-v1', MAX_TILES = 1500;
+var FILES = ['./', 'index.html', 'css/app.css', 'js/config.js', 'js/style.js', 'js/blips.js', 'js/verified.js', 'js/spots.js',
   'js/reports.js', 'js/app.js', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'manifest.webmanifest',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', function (e) {
