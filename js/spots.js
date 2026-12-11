@@ -1,0 +1,184 @@
+/* Deezi Street Radar - fixed spots from OpenStreetMap (police stations and cameras).
+ * Fetched live from the Overpass API in the viewer's own browser, in 0.1 degree cells,
+ * cached in localStorage for 12 hours. These are FIXED locations people mapped in OSM,
+ * not live police positions.
+ */
+(function (R) {
+  'use strict';
+
+  var ENDPOINTS = [
+    'https://overpass-api.de/api/interpreter',
+    'https://overpass.private.coffee/api/interpreter',
+    'https://maps.mail.ru/osm/tools/overpass/api/interpreter'
+  ];
+  var TTL = 12 * 3600 * 1000;
+  var KEY = 'rlm:cell:v1:';
+
+  var KINDS = {
+    police:   { name: 'Police stations', color: '#2f7bff', glyph: 'star', alert: false, threat: true },
+    speed:    { name: 'Speed cameras', color: '#ffb400', glyph: 'cam', alert: true, threat: true, say: 'Speed camera' },
+    redlight: { name: 'Red-light cameras', color: '#ff2d3d', glyph: 'light', alert: true, threat: true, say: 'Red light camera' },
+    alpr:     { name: 'Plate readers (Flock, ALPR)', color: '#b04dff', glyph: 'lpr', alert: true, threat: true, say: 'Plate reader camera' },
+    traffic:  { name: 'Traffic cameras', color: '#1fbf6a', glyph: 'cam', alert: false, threat: false },
+    cctv:     { name: 'Other surveillance cameras', color: '#7d8794', glyph: 'cam', alert: false, threat: false }
+  };
+
+  function classify(t) {
+    var st = (t['surveillance:type'] || '').toLowerCase();
+    var enf = (t.enforcement || '').toLowerCase();
+    var who = [t.manufacturer, t.brand, t.operator, t.name].join(' ');
+    if (t.amenity === 'police' || (t.police && t.police !== 'no')) return 'police';
+    if (t.highway === 'speed_camera' || enf === 'maxspeed' || enf === 'average_speed') return 'speed';
+    if (enf === 'traffic_signals' || t.red_light_camera === 'yes') return 'redlight';
+    if (st === 'alpr' || st === 'anpr' || /flock|alpr|license plate|licence plate/i.test(who)) return 'alpr';
+    if (t.man_made === 'surveillance' && (t.surveillance === 'traffic' || /traffic/i.test(t['surveillance:zone'] || ''))) return 'traffic';
+    if (t.man_made === 'surveillance') return 'cctv';
+    return null;
+  }
+
+  function label(kind, t) {
+    var n = t.name || t.operator || t.brand || t.manufacturer || '';
+    return n ? String(n).slice(0, 80) : KINDS[kind].name.replace(/s$/, '');
+  }
+
+  function query(s, w, n, e) {
+    var bb = '(' + s + ',' + w + ',' + n + ',' + e + ')';
+    return '[out:json][timeout:25];(' +
+      'nwr["amenity"="police"]' + bb + ';' +
+      'nwr["police"]' + bb + ';' +
+      'node["highway"="speed_camera"]' + bb + ';' +
+      'node["man_made"="surveillance"]' + bb + ';' +
+      'relation["type"="enforcement"]' + bb + ';' +
+      ');out center tags;';
+  }
+
+  function cellsFor(bounds, max) {
+    var s = Math.floor(bounds.getSouth() * 10), n = Math.floor(bounds.getNorth() * 10);
+    var w = Math.floor(bounds.getWest() * 10), e = Math.floor(bounds.getEast() * 10);
+    var out = [];
+    for (var y = s; y <= n; y++) for (var x = w; x <= e; x++) out.push(x + '_' + y);
+    // nearest to center first
+    var cy = (s + n) / 2, cx = (w + e) / 2;
+    out.sort(function (a, b) {
+      var pa = a.split('_'), pb = b.split('_');
+      return (Math.abs(pa[0] - cx) + Math.abs(pa[1] - cy)) - (Math.abs(pb[0] - cx) + Math.abs(pb[1] - cy));
+    });
+    return out.slice(0, max || 12);
+  }
+
+  var mem = {};          // cell -> items
+  var pending = {};
+  var queue = [];
+  var busy = false;
+  var listeners = [];
+  var status = { loading: 0, error: null };
+
+  function readCache(cell) {
+    try {
+      var raw = localStorage.getItem(KEY + cell);
+      if (!raw) return null;
+      var o = JSON.parse(raw);
+      if (Date.now() - o.t > TTL) return null;
+      return o.items;
+    } catch (e) { return null; }
+  }
+  function writeCache(cell, items) {
+    try { localStorage.setItem(KEY + cell, JSON.stringify({ t: Date.now(), items: items })); }
+    catch (e) { // full: drop old cells
+      try { Object.keys(localStorage).filter(function (k) { return k.indexOf(KEY) === 0; }).slice(0, 20)
+        .forEach(function (k) { localStorage.removeItem(k); }); } catch (e2) {}
+    }
+  }
+
+  function parse(json) {
+    var items = [];
+    (json.elements || []).forEach(function (el) {
+      var t = el.tags || {};
+      var kind = classify(t);
+      if (!kind) return;
+      var lat = el.lat != null ? el.lat : el.center && el.center.lat;
+      var lon = el.lon != null ? el.lon : el.center && el.center.lon;
+      if (lat == null || lon == null) return;
+      var dir = parseFloat(t['camera:direction'] || t.direction);
+      items.push({ id: el.type[0] + el.id, kind: kind, lat: lat, lon: lon, name: label(kind, t),
+        op: t.operator ? String(t.operator).slice(0, 60) : '', dir: isNaN(dir) ? null : dir,
+        osm: 'https://www.openstreetmap.org/' + el.type + '/' + el.id });
+    });
+    return items;
+  }
+
+  function fetchCell(cell, tryIdx) {
+    var p = cell.split('_');
+    var w = (p[0] / 10).toFixed(1), s = (p[1] / 10).toFixed(1);
+    var e = ((+p[0] + 1) / 10).toFixed(1), n = ((+p[1] + 1) / 10).toFixed(1);
+    var ep = ENDPOINTS[(tryIdx || 0) % ENDPOINTS.length];
+    return fetch(ep, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: 'data=' + encodeURIComponent(query(s, w, n, e)) })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(parse)
+      .catch(function (err) {
+        if ((tryIdx || 0) < ENDPOINTS.length - 1) return fetchCell(cell, (tryIdx || 0) + 1);
+        throw err;
+      });
+  }
+
+  function pump() {
+    if (busy || !queue.length) return;
+    busy = true;
+    var cell = queue.shift();
+    status.loading = queue.length + 1;
+    emit();
+    fetchCell(cell).then(function (items) {
+      mem[cell] = items; writeCache(cell, items); status.error = null;
+    }).catch(function (err) {
+      status.error = String(err && err.message || err);
+    }).then(function () {
+      delete pending[cell]; busy = false; status.loading = queue.length; emit();
+      setTimeout(pump, 400);
+    });
+  }
+
+  function load(bounds) {
+    cellsFor(bounds).forEach(function (c) {
+      if (mem[c] || pending[c]) return;
+      var cached = readCache(c);
+      if (cached) { mem[c] = cached; return; }
+      pending[c] = 1; queue.push(c);
+    });
+    emit(); pump();
+  }
+
+  function all() {
+    var out = [], seen = {};
+    Object.keys(mem).forEach(function (c) {
+      mem[c].forEach(function (it) { if (!seen[it.id]) { seen[it.id] = 1; out.push(it); } });
+    });
+    return out;
+  }
+
+  function emit() { listeners.forEach(function (f) { f(); }); }
+
+  // Speed limit of the nearest mapped road (OSM maxspeed tag). Returns {mph, road} or null.
+  function speedLimit(lat, lon) {
+    var q = '[out:json][timeout:10];way(around:25,' + lat.toFixed(5) + ',' + lon.toFixed(5) +
+      ')["highway"]["maxspeed"];out tags 3;';
+    return fetch(ENDPOINTS[0], { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: 'data=' + encodeURIComponent(q) })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        var el = j && j.elements && j.elements[0];
+        if (!el) return null;
+        var ms = String(el.tags.maxspeed);
+        var m = ms.match(/(\d+)/);
+        if (!m) return null;
+        var v = +m[1];
+        var mph = /mph/i.test(ms) ? v : Math.round(v / 1.609);
+        return { mph: mph, road: el.tags.name || el.tags.ref || '' };
+      }).catch(function () { return null; });
+  }
+
+  R.spots = {
+    KINDS: KINDS, load: load, all: all, status: status, speedLimit: speedLimit, classify: classify,
+    onChange: function (f) { listeners.push(f); }
+  };
+})(window.RLM = window.RLM || {});

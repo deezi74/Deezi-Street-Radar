@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Deezi Street Radar</title>
+<meta name="claude:search" content="A GTA-style street map for real driving. It follows your phone's GPS with an arrow like a game minimap, shows police stations and speed, red-light and plate-reader cameras from OpenStreetMap, and lets drivers report police, accidents, cameras, road work and hazards. Dark neon themes, a day map, and a tilted 3D view with buildings.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#14171c">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body data-theme="night">
+<div id="map" aria-label="Map"></div>
+
+<header id="top">
+  <div id="brand"><b>Street Radar</b><span id="gpsline">Starting GPS…</span></div>
+  <div id="wanted" aria-label="Nearby police and cameras"></div>
+</header>
+
+<div id="alert" role="alert" hidden><b id="alertTitle"></b><span id="alertSub"></span></div>
+<div id="toast" role="status" hidden></div>
+
+<nav id="side" aria-label="Map controls">
+  <button id="bMode" class="pill" title="Switch between drive view and full map">Map</button>
+  <button id="b3d" class="pill" title="2D or 3D view">3D</button>
+  <button id="bNorth" class="pill" title="Heading up or north up">N</button>
+  <button id="bSearch" class="ico" title="Search a place" aria-label="Search"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg></button>
+  <button id="bLayers" class="ico" title="Layers, themes and settings" aria-label="Layers and settings"><svg viewBox="0 0 24 24"><path d="M12 3 2 8l10 5 10-5z"/><path d="m2 13 10 5 10-5"/></svg></button>
+  <button id="bCenter" class="ico" title="Follow my position" aria-label="Follow my position" hidden><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
+</nav>
+
+<div id="hud">
+  <div id="speedo"><span id="spd">--</span><small>MPH</small></div>
+  <div id="limit" hidden><small>SPEED<br>LIMIT</small><b id="lim">--</b></div>
+  <div id="bars"><i id="barGps" style="width:0"></i><i id="barData" style="width:0"></i></div>
+</div>
+
+<button id="bReport" aria-label="Report something on the road"><svg viewBox="0 0 24 24"><path d="M12 3v10"/><circle cx="12" cy="18" r="1.6"/></svg><span>Report</span></button>
+
+<section id="sheet" class="sheet" hidden aria-modal="true" role="dialog"></section>
+<div id="scrim" hidden></div>
+<div id="err" hidden></div>
+
+<script src="js/config.js"></script>
+<script src="vendor/maplibre-gl.js"></script>
+<script src="js/style.js"></script>
+<script src="js/blips.js"></script>
+<script src="js/spots.js"></script>
+<script src="js/reports.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

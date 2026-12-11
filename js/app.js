@@ -1,0 +1,593 @@
+/* Deezi Street Radar - main app.
+ * GPS follow, GTA-style HUD, fixed police/camera spots (OpenStreetMap), driver reports,
+ * alerts, wanted stars, themes, 2D/3D, search and waypoint.
+ */
+(function (R) {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var KINDS = R.spots.KINDS, TYPES = R.reports.TYPES, B = R.blips;
+  var START = { lat: 30.3088, lon: -89.3301 }; // Bay St. Louis, MS
+  var PREFS_KEY = 'rlm:prefs:v1';
+
+  // ---------- error banner ----------
+  function showErr(msg) { var e = $('err'); e.textContent = msg; e.hidden = false; setTimeout(function () { e.hidden = true; }, 9000); }
+  window.addEventListener('error', function (e) { showErr('Something went wrong: ' + (e.message || 'unknown error')); });
+
+  // ---------- prefs ----------
+  var P = { theme: 'night', threeD: true, mode: 'drive', headingUp: true, sound: true, voice: true, limits: true,
+    show: { police: true, speed: true, redlight: true, alpr: true, traffic: true, cctv: false },
+    showR: { police: true, accident: true, camera: true, roadwork: true, hazard: true } };
+  try { var saved = JSON.parse(localStorage.getItem(PREFS_KEY) || 'null'); if (saved) {
+    Object.keys(saved).forEach(function (k) { if (k === 'show' || k === 'showR') Object.assign(P[k], saved[k]); else P[k] = saved[k]; });
+  } } catch (e) {}
+  if (!RLMStyle.palettes[P.theme]) P.theme = 'night';
+  function save() { try { localStorage.setItem(PREFS_KEY, JSON.stringify(P)); } catch (e) {} }
+
+  // ---------- state ----------
+  var S = { pos: null, acc: null, heading: 0, speed: 0, follow: true, demo: null, lastFix: null,
+    waypoint: null, limit: null, limitAt: null, alerted: {}, audio: null, gpsWatch: null, compass: null };
+  var inPreview = /claude\.ai|claudeusercontent|claude\.site/.test(location.hostname) || window.self !== window.top;
+
+  // ---------- geo helpers ----------
+  var RAD = Math.PI / 180;
+  function dist(a, b) {
+    var dLat = (b.lat - a.lat) * RAD, dLon = (b.lon - a.lon) * RAD;
+    var h = Math.sin(dLat / 2) * Math.sin(dLat / 2) + Math.cos(a.lat * RAD) * Math.cos(b.lat * RAD) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    return 6371000 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+  }
+  function bearing(a, b) {
+    var y = Math.sin((b.lon - a.lon) * RAD) * Math.cos(b.lat * RAD);
+    var x = Math.cos(a.lat * RAD) * Math.sin(b.lat * RAD) - Math.sin(a.lat * RAD) * Math.cos(b.lat * RAD) * Math.cos((b.lon - a.lon) * RAD);
+    return (Math.atan2(y, x) / RAD + 360) % 360;
+  }
+  function angDiff(a, b) { var d = Math.abs(a - b) % 360; return d > 180 ? 360 - d : d; }
+  function fmtDist(m) { var ft = m * 3.28084; return ft < 1000 ? Math.round(ft / 10) * 10 + ' ft' : (m / 1609.34).toFixed(m < 16000 ? 1 : 0) + ' mi'; }
+  function ago(t) { var m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : Math.round(m / 60) + ' h ago'; }
+  function circle(c, r) {
+    var pts = [], n = 48;
+    for (var i = 0; i <= n; i++) {
+      var a = i / n * 2 * Math.PI;
+      pts.push([c.lon + (r / (111320 * Math.cos(c.lat * RAD))) * Math.cos(a), c.lat + (r / 110540) * Math.sin(a)]);
+    }
+    return { type: 'Feature', geometry: { type: 'Polygon', coordinates: [pts] }, properties: {} };
+  }
+  function fc(f) { return { type: 'FeatureCollection', features: f }; }
+
+  // ---------- map ----------
+  document.body.dataset.theme = P.theme;
+  var map = new maplibregl.Map({
+    container: 'map', style: RLMStyle.build(P.theme, P.threeD),
+    center: [START.lon, START.lat], zoom: 15, pitch: P.threeD ? 55 : 0, maxPitch: 75,
+    attributionControl: false, dragRotate: true, pitchWithRotate: true
+  });
+  map.addControl(new maplibregl.AttributionControl({ compact: true,
+    customAttribution: 'Spots: <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> via Overpass' }), 'bottom-left');
+  map.touchZoomRotate.enableRotation();
+
+  var tileErrShown = false;
+  map.on('error', function (e) {
+    var m = String(e && e.error && e.error.message || '');
+    if (!tileErrShown && (e.sourceId === 'omt' || /fetch|tiles|NetworkError|Failed/i.test(m))) {
+      tileErrShown = true;
+      toast(inPreview ? 'The preview window blocks map tiles and GPS. Open the app from your phone to see the live map.'
+        : 'Map tiles could not load. Check your internet connection.', 8000);
+    }
+  });
+
+  function addImages() {
+    Object.keys(KINDS).forEach(function (k) { if (!map.hasImage('fx-' + k)) map.addImage('fx-' + k, B.fixed(k, KINDS[k].color, KINDS[k].glyph), { pixelRatio: B.S }); });
+    Object.keys(TYPES).forEach(function (t) { if (!map.hasImage('rp-' + t)) map.addImage('rp-' + t, B.report(t, TYPES[t].color, 0), { pixelRatio: B.S }); });
+    if (!map.hasImage('player')) map.addImage('player', B.player('#ffffff'), { pixelRatio: B.S });
+    if (!map.hasImage('wp')) map.addImage('wp', B.waypoint(), { pixelRatio: B.S });
+  }
+
+  function addOverlays() {
+    addImages();
+    var src = function (id) { if (!map.getSource(id)) map.addSource(id, { type: 'geojson', data: fc([]) }); };
+    ['acc', 'wpline', 'spots', 'reps', 'me', 'wp'].forEach(src);
+    map.addLayer({ id: 'acc', type: 'fill', source: 'acc', paint: { 'fill-color': '#3ea0ff', 'fill-opacity': 0.12 } });
+    map.addLayer({ id: 'wpline', type: 'line', source: 'wpline', layout: { 'line-cap': 'round' },
+      paint: { 'line-color': '#c23bff', 'line-width': 5, 'line-opacity': 0.85, 'line-dasharray': [1, 1.6] } });
+    map.addLayer({ id: 'spots', type: 'symbol', source: 'spots', minzoom: 10,
+      layout: { 'icon-image': ['concat', 'fx-', ['get', 'kind']], 'icon-allow-overlap': true, 'icon-ignore-placement': true,
+        'icon-size': ['interpolate', ['linear'], ['zoom'], 10, 0.6, 14, 0.85, 17, 1.05], 'icon-pitch-alignment': 'viewport' } });
+    map.addLayer({ id: 'reps', type: 'symbol', source: 'reps',
+      layout: { 'icon-image': ['concat', 'rp-', ['get', 'type']], 'icon-anchor': 'bottom', 'icon-allow-overlap': true,
+        'icon-ignore-placement': true, 'icon-size': ['interpolate', ['linear'], ['zoom'], 10, 0.7, 16, 1.1] } });
+    map.addLayer({ id: 'wp', type: 'symbol', source: 'wp',
+      layout: { 'icon-image': 'wp', 'icon-anchor': 'bottom', 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
+    map.addLayer({ id: 'me', type: 'symbol', source: 'me',
+      layout: { 'icon-image': 'player', 'icon-rotate': ['get', 'rot'], 'icon-rotation-alignment': 'map',
+        'icon-pitch-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true,
+        'icon-size': ['interpolate', ['linear'], ['zoom'], 10, 0.8, 17, 1.25] } });
+    refreshSpots(); refreshReports(); drawMe(); drawWaypoint();
+  }
+  map.on('style.load', addOverlays);
+
+  // police report blip flashes red/blue
+  var phase = 0;
+  setInterval(function () {
+    phase = 1 - phase;
+    try { if (map.hasImage('rp-police')) map.updateImage('rp-police', B.report('police', TYPES.police.color, phase)); } catch (e) {}
+  }, 550);
+
+  // ---------- spots ----------
+  function visibleSpots() { return R.spots.all().filter(function (s) { return P.show[s.kind]; }); }
+  function refreshSpots() {
+    var s = map.getSource('spots'); if (!s) return;
+    s.setData(fc(visibleSpots().map(function (it) {
+      return { type: 'Feature', geometry: { type: 'Point', coordinates: [it.lon, it.lat] },
+        properties: { id: it.id, kind: it.kind, name: it.name, op: it.op, osm: it.osm } };
+    })));
+    var st = R.spots.status;
+    $('barData').style.width = st.error ? '15%' : st.loading ? '55%' : (R.spots.all().length ? '100%' : '35%');
+    updateLine();
+  }
+  R.spots.onChange(function () { refreshSpots(); checkNearby(); });
+
+  var loadT;
+  map.on('moveend', function () {
+    clearTimeout(loadT);
+    loadT = setTimeout(function () { if (map.getZoom() >= 11) R.spots.load(map.getBounds()); }, 700);
+  });
+
+  // ---------- reports ----------
+  function visibleReports() { return R.reports.all().filter(function (r) { return P.showR[r.type]; }); }
+  function refreshReports() {
+    var s = map.getSource('reps'); if (!s) return;
+    s.setData(fc(visibleReports().map(function (r) {
+      return { type: 'Feature', geometry: { type: 'Point', coordinates: [r.lon, r.lat] },
+        properties: { id: r.id, type: r.type, at: r.at, mine: r.mine ? 1 : 0, shared: r.shared ? 1 : 0 } };
+    })));
+  }
+  R.reports.onChange(function () { refreshReports(); checkNearby(); });
+  setInterval(function () { refreshReports(); if (S.pos) R.reports.pull(S.pos.lat, S.pos.lon); }, 30000);
+
+  // ---------- popups ----------
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function tag(kind, text) { var t = el('span', 'tag ' + kind, text); return t; }
+
+  map.on('click', 'spots', function (e) {
+    var p = e.features[0].properties, k = KINDS[p.kind];
+    var box = el('div', 'pop');
+    var b = el('b', null, p.name); box.appendChild(b);
+    var line = el('div', 'small', k.name.replace(/s$/, '')); line.appendChild(tag('fixed', 'FIXED SPOT')); box.appendChild(line);
+    if (p.op) box.appendChild(el('div', 'small', 'Operator: ' + p.op));
+    if (S.pos) box.appendChild(el('div', 'small', fmtDist(dist(S.pos, { lat: e.lngLat.lat, lon: e.lngLat.lng })) + ' away'));
+    var a = el('a', 'small', 'See or fix it on OpenStreetMap'); a.href = p.osm; a.target = '_blank'; a.rel = 'noopener';
+    box.appendChild(a);
+    new maplibregl.Popup({ offset: 14 }).setLngLat(e.lngLat).setDOMContent(box).addTo(map);
+  });
+  map.on('click', 'reps', function (e) {
+    var p = e.features[0].properties, t = TYPES[p.type];
+    var box = el('div', 'pop');
+    box.appendChild(el('b', null, t.name));
+    var line = el('div', 'small', 'Reported ' + ago(+p.at));
+    line.appendChild(tag(+p.mine ? 'you' : 'live', +p.mine ? 'YOU' : 'DRIVER REPORT')); box.appendChild(line);
+    box.appendChild(el('div', 'small', +p.shared ? 'Shared with everyone using the app.' : 'Only on this phone.'));
+    var bs = el('div', 'btns');
+    var gone = el('button', 'btn ghost', 'Not there');
+    gone.onclick = function () { R.reports.notThere(p.id); popup.remove(); toast('Thanks. Removed it.'); };
+    bs.appendChild(gone); box.appendChild(bs);
+    var popup = new maplibregl.Popup({ offset: [0, -28] }).setLngLat(e.lngLat).setDOMContent(box).addTo(map);
+  });
+  ['spots', 'reps'].forEach(function (l) {
+    map.on('mouseenter', l, function () { map.getCanvas().style.cursor = 'pointer'; });
+    map.on('mouseleave', l, function () { map.getCanvas().style.cursor = ''; });
+  });
+
+  // long press / right click: waypoint or report here
+  var pressT = null, pressAt = null;
+  function spotMenu(lngLat) {
+    var box = el('div', 'pop');
+    box.appendChild(el('b', null, 'This spot'));
+    var bs = el('div', 'btns');
+    var w = el('button', 'btn', 'Set waypoint');
+    w.onclick = function () { setWaypoint({ lat: lngLat.lat, lon: lngLat.lng }); pop.remove(); };
+    var r = el('button', 'btn ghost', 'Report here');
+    r.onclick = function () { pop.remove(); openReport({ lat: lngLat.lat, lon: lngLat.lng }); };
+    bs.appendChild(w); bs.appendChild(r); box.appendChild(bs);
+    var pop = new maplibregl.Popup({ offset: 8 }).setLngLat(lngLat).setDOMContent(box).addTo(map);
+  }
+  map.on('contextmenu', function (e) { spotMenu(e.lngLat); });
+  map.on('touchstart', function (e) {
+    if (e.originalEvent.touches.length !== 1) return;
+    pressAt = e.point; clearTimeout(pressT);
+    var ll = e.lngLat;
+    pressT = setTimeout(function () { pressT = null; spotMenu(ll); }, 650);
+  });
+  map.on('touchmove', function (e) { if (pressT && pressAt && (Math.abs(e.point.x - pressAt.x) > 8 || Math.abs(e.point.y - pressAt.y) > 8)) { clearTimeout(pressT); pressT = null; } });
+  map.on('touchend', function () { clearTimeout(pressT); pressT = null; });
+
+  // ---------- me ----------
+  function drawMe() {
+    var me = map.getSource('me'), acc = map.getSource('acc');
+    if (!me || !S.pos) return;
+    me.setData(fc([{ type: 'Feature', geometry: { type: 'Point', coordinates: [S.pos.lon, S.pos.lat] }, properties: { rot: S.heading || 0 } }]));
+    acc.setData(fc(S.acc && S.acc > 8 ? [circle(S.pos, Math.min(S.acc, 2000))] : []));
+    drawWaypoint();
+  }
+
+  function follow(instant) {
+    if (!S.pos || !S.follow) return;
+    var opts = { center: [S.pos.lon, S.pos.lat], duration: instant ? 0 : 900, essential: true };
+    if (P.headingUp && P.mode === 'drive') opts.bearing = S.heading || 0;
+    if (P.mode === 'drive') {
+      // keep the player low on screen like a game camera
+      opts.padding = { top: Math.round(window.innerHeight * 0.35), bottom: 0, left: 0, right: 0 };
+    } else opts.padding = { top: 0, bottom: 0, left: 0, right: 0 };
+    map.easeTo(opts);
+  }
+
+  function onFix(lat, lon, acc, heading, speed, demo) {
+    var now = Date.now(), prev = S.pos;
+    S.pos = { lat: lat, lon: lon }; S.acc = acc;
+    if (speed == null && prev && S.lastFix) speed = dist(prev, S.pos) / Math.max(0.5, (now - S.lastFix) / 1000);
+    S.speed = speed || 0;
+    if (heading != null && !isNaN(heading) && S.speed > 1) S.heading = heading;
+    else if (prev && dist(prev, S.pos) > 4 && S.speed > 1.5) S.heading = bearing(prev, S.pos);
+    else if (S.compass != null && S.speed < 1) S.heading = S.compass;
+    S.lastFix = now;
+    $('barGps').style.width = Math.max(10, Math.min(100, 100 - (acc || 50))) + '%';
+    var mph = Math.round(S.speed * 2.23694);
+    $('spd').textContent = S.speed < 0.4 ? '0' : String(mph);
+    $('speedo').classList.toggle('over', !!(S.limit && mph > S.limit.mph + 4));
+    if (!prev) { map.jumpTo({ center: [lon, lat], zoom: P.mode === 'drive' ? 17 : 15 }); R.spots.load(map.getBounds()); }
+    drawMe(); follow(false); updateLine(); checkNearby(); maybeLimit();
+    R.reports.pull(lat, lon);
+  }
+
+  function updateLine() {
+    var t;
+    if (S.demo) t = 'Demo drive (pretend GPS)';
+    else if (S.pos) t = 'Live GPS ±' + Math.round((S.acc || 0) * 3.28) + ' ft';
+    else t = S.gpsMsg || 'Waiting for GPS…';
+    var st = R.spots.status;
+    if (st.loading) t += ' · loading spots';
+    else if (st.error) t += ' · spots offline';
+    $('gpsline').textContent = t;
+  }
+
+  // speed limit from OSM (throttled)
+  function maybeLimit() {
+    if (!P.limits || !S.pos || S.speed < 2) return;
+    if (S.limitAt && Date.now() - S.limitAt.t < 25000) return;
+    if (S.limitAt && dist(S.limitAt.p, S.pos) < 150) return;
+    S.limitAt = { t: Date.now(), p: S.pos };
+    R.spots.speedLimit(S.pos.lat, S.pos.lon).then(function (l) {
+      S.limit = l; $('limit').hidden = !l; if (l) $('lim').textContent = l.mph;
+    });
+  }
+
+  // ---------- GPS ----------
+  function startGPS() {
+    if (!('geolocation' in navigator)) { S.gpsMsg = 'This browser has no GPS access'; updateLine(); return; }
+    if (!window.isSecureContext) { S.gpsMsg = 'GPS needs https or localhost'; updateLine(); offerDemo(); return; }
+    S.gpsWatch = navigator.geolocation.watchPosition(function (p) {
+      if (S.demo) return;
+      onFix(p.coords.latitude, p.coords.longitude, p.coords.accuracy, p.coords.heading, p.coords.speed, false);
+    }, function (err) {
+      S.gpsMsg = err.code === 1 ? 'Location is blocked. Allow it in browser settings.' : 'No GPS fix yet';
+      updateLine(); if (err.code === 1 || inPreview) offerDemo();
+    }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
+  }
+  function startCompass() {
+    var h = function (e) {
+      var a = e.webkitCompassHeading != null ? e.webkitCompassHeading : (e.absolute || e.type === 'deviceorientationabsolute') && e.alpha != null ? 360 - e.alpha : null;
+      if (a == null) return;
+      S.compass = a;
+      if (S.pos && S.speed < 1 && !S.demo) { S.heading = a; drawMe(); if (P.headingUp && P.mode === 'drive' && S.follow) map.setBearing(a); }
+    };
+    if ('ondeviceorientationabsolute' in window) window.addEventListener('deviceorientationabsolute', h);
+    else window.addEventListener('deviceorientation', h);
+  }
+
+  // demo drive along the Bay St. Louis beach and US-90 (pretend GPS, may not match every road)
+  var DEMO = [[30.2995, -89.3238], [30.3040, -89.3262], [30.3090, -89.3292], [30.3135, -89.3292], [30.3172, -89.3270],
+    [30.3195, -89.3190], [30.3215, -89.3080], [30.3230, -89.2990]];
+  function startDemo() {
+    stopDemo();
+    var i = 0, f = 0, v = 15; // m/s ~ 34 mph
+    var p = function (k) { return { lat: DEMO[k][0], lon: DEMO[k][1] }; };
+    S.pos = null; S.follow = true; $('bCenter').hidden = true;
+    S.demo = setInterval(function () {
+      var a = p(i), b = p(i + 1), seg = dist(a, b);
+      f += v / seg;
+      while (f >= 1 && i < DEMO.length - 2) { f -= 1; i++; a = p(i); b = p(i + 1); seg = dist(a, b); }
+      if (f >= 1) { i = 0; f = 0; a = p(0); b = p(1); }
+      onFix(a.lat + (b.lat - a.lat) * f, a.lon + (b.lon - a.lon) * f, 6, bearing(a, b), v, true);
+    }, 1000);
+    updateLine(); toast('Demo drive started. Tap Stop demo in settings to end it.');
+  }
+  function stopDemo() { if (S.demo) { clearInterval(S.demo); S.demo = null; updateLine(); } }
+  var demoOffered = false;
+  function offerDemo() {
+    if (demoOffered) return; demoOffered = true;
+    openSheet('Live GPS is off here', function (b) {
+      b.appendChild(el('p', null, inPreview
+        ? 'This preview window blocks GPS, map tiles and live data. To use the real thing, open the app from your phone (see the README). You can still try a pretend drive here.'
+        : 'Allow location for this site in your browser settings to follow your real position. You can also try a pretend drive around Bay St. Louis.'));
+      var bs = el('div', 'btns');
+      var d = el('button', 'btn', 'Start demo drive'); d.onclick = function () { closeSheet(); startDemo(); };
+      var c = el('button', 'btn ghost', 'Not now'); c.onclick = closeSheet;
+      bs.appendChild(d); bs.appendChild(c); b.appendChild(bs);
+    });
+  }
+
+  // ---------- alerts + wanted stars ----------
+  function beep(police) {
+    if (!P.sound) return;
+    try {
+      S.audio = S.audio || new (window.AudioContext || window.webkitAudioContext)();
+      var ctx = S.audio, t = ctx.currentTime;
+      [0, 0.22].forEach(function (d, i) {
+        var o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = 'square'; o.frequency.value = police ? (i ? 660 : 880) : (i ? 990 : 990);
+        g.gain.setValueAtTime(0.0001, t + d); g.gain.exponentialRampToValueAtTime(0.12, t + d + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.18);
+        o.connect(g); g.connect(ctx.destination); o.start(t + d); o.stop(t + d + 0.2);
+      });
+    } catch (e) {}
+  }
+  function say(text) {
+    if (!P.sound || !P.voice || !('speechSynthesis' in window)) return;
+    try { var u = new SpeechSynthesisUtterance(text); u.rate = 1.05; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch (e) {}
+  }
+  var alertT;
+  function showAlert(title, sub, police) {
+    var a = $('alert'); $('alertTitle').textContent = title; $('alertSub').textContent = sub;
+    a.classList.toggle('police', !!police); a.hidden = false;
+    clearTimeout(alertT); alertT = setTimeout(function () { a.hidden = true; }, 7000);
+    if (navigator.vibrate) navigator.vibrate(police ? [250, 120, 250, 120, 250] : [200, 100, 200]);
+    beep(police);
+  }
+
+  function checkNearby() {
+    if (!S.pos) return;
+    var moving = S.speed > 3;
+    var reach = Math.max(300, S.speed * 22);   // ~22 s ahead at speed
+    var stars = 0, hot = false, best = null;
+    var items = [];
+    visibleSpots().forEach(function (s) { items.push({ id: 'f' + s.id, lat: s.lat, lon: s.lon, k: KINDS[s.kind], name: KINDS[s.kind].name.replace(/s$/, ''), police: s.kind === 'police' }); });
+    visibleReports().forEach(function (r) { items.push({ id: 'r' + r.id, lat: r.lat, lon: r.lon, k: TYPES[r.type], name: TYPES[r.type].name + ' reported', police: r.type === 'police', report: true }); });
+    items.forEach(function (it) {
+      var d = dist(S.pos, it);
+      if (it.k.threat && d < 500) stars++;
+      if (it.police && it.report && d < 800) hot = true;
+      if (!it.k.alert || d > reach) return;
+      if (moving && d > 60 && angDiff(bearing(S.pos, it), S.heading) > 65) return; // behind or to the side
+      if (!moving && d > 150) return;
+      var last = S.alerted[it.id];
+      if (last && Date.now() - last < 5 * 60000) return;
+      if (!best || d < best.d) best = { it: it, d: d };
+    });
+    if (best) {
+      S.alerted[best.it.id] = Date.now();
+      showAlert(best.it.name + ' ahead', fmtDist(best.d) + (best.it.report ? ' · driver report' : ' · mapped spot'), best.it.police);
+      say((best.it.k.say || best.it.name) + ' ahead, ' + fmtDist(best.d).replace('ft', 'feet').replace('mi', 'miles'));
+    }
+    drawStars(Math.min(5, stars), hot);
+  }
+  function drawStars(n, hot) {
+    var w = $('wanted'), h = '';
+    for (var i = 0; i < 5; i++) h += '<i class="' + (i < n ? 'on' : '') + '"></i>';
+    w.innerHTML = h; w.classList.toggle('hot', hot && n > 0);
+    w.title = n + ' police spots or cameras within about 1,600 ft';
+  }
+  drawStars(0, false);
+
+  // ---------- waypoint ----------
+  function setWaypoint(p) {
+    S.waypoint = p; drawWaypoint();
+    var m = S.pos ? ' · ' + fmtDist(dist(S.pos, p)) : '';
+    toast('Waypoint set' + m);
+  }
+  function drawWaypoint() {
+    var w = map.getSource('wp'), l = map.getSource('wpline'); if (!w) return;
+    if (!S.waypoint) { w.setData(fc([])); l.setData(fc([])); return; }
+    w.setData(fc([{ type: 'Feature', geometry: { type: 'Point', coordinates: [S.waypoint.lon, S.waypoint.lat] }, properties: {} }]));
+    l.setData(fc(S.pos ? [{ type: 'Feature', geometry: { type: 'LineString', coordinates: [[S.pos.lon, S.pos.lat], [S.waypoint.lon, S.waypoint.lat]] }, properties: {} }] : []));
+  }
+  map.on('click', 'wp', function (e) {
+    var box = el('div', 'pop'); box.appendChild(el('b', null, 'Waypoint'));
+    if (S.pos) box.appendChild(el('div', 'small', fmtDist(dist(S.pos, S.waypoint)) + ' in a straight line'));
+    var a = el('a', null, 'Turn-by-turn in Google Maps');
+    a.href = 'https://www.google.com/maps/dir/?api=1&destination=' + S.waypoint.lat.toFixed(6) + ',' + S.waypoint.lon.toFixed(6);
+    a.target = '_blank'; a.rel = 'noopener'; box.appendChild(a);
+    var bs = el('div', 'btns'); var c = el('button', 'btn ghost', 'Clear waypoint');
+    c.onclick = function () { S.waypoint = null; drawWaypoint(); pop.remove(); };
+    bs.appendChild(c); box.appendChild(bs);
+    var pop = new maplibregl.Popup({ offset: [0, -36] }).setLngLat(e.lngLat).setDOMContent(box).addTo(map);
+  });
+
+  // ---------- sheets ----------
+  function openSheet(title, fill) {
+    var s = $('sheet'); s.innerHTML = '';
+    s.appendChild(el('h2', null, title));
+    var x = el('button', 'x', '×'); x.setAttribute('aria-label', 'Close'); x.onclick = closeSheet; s.appendChild(x);
+    var body = el('div'); s.appendChild(body); fill(body);
+    s.hidden = false; $('scrim').hidden = false;
+  }
+  function closeSheet() { $('sheet').hidden = true; $('scrim').hidden = true; }
+  $('scrim').onclick = closeSheet;
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeSheet(); });
+
+  function iconCanvas(img) {
+    var c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+    c.getContext('2d').putImageData(img, 0, 0); return c;
+  }
+
+  function openReport(at) {
+    var where = at || S.pos || { lat: map.getCenter().lat, lon: map.getCenter().lng };
+    openSheet(at ? 'Report at this spot' : 'Report on the road', function (b) {
+      var g = el('div', 'grid');
+      Object.keys(TYPES).forEach(function (t) {
+        var btn = el('button', 'tile');
+        btn.appendChild(iconCanvas(B.report(t, TYPES[t].color, 0)));
+        btn.appendChild(el('span', null, TYPES[t].name));
+        btn.onclick = function () {
+          closeSheet();
+          R.reports.add(t, where.lat, where.lon).then(function (res) {
+            toast(TYPES[t].name + ' reported' + (res.shared ? ' and shared with other drivers.' : res.error ? '. Saved here, but sharing failed.' : '. It stays on this phone.'));
+          });
+        };
+        g.appendChild(btn);
+      });
+      b.appendChild(g);
+      b.appendChild(el('p', 'small', R.reports.shared()
+        ? 'Reports are shared with everyone using this app and fade on their own (police after 1 hour, accidents after 90 minutes, road work after 7 days).'
+        : 'Reports stay on this phone until sharing is set up (see README). They fade on their own: police after 1 hour, accidents after 90 minutes, road work after 7 days.'));
+      if (!at && !S.pos) b.appendChild(el('p', 'small', 'No GPS yet, so this goes at the middle of the map.'));
+    });
+  }
+
+  function openLayers() {
+    openSheet('Map settings', function (b) {
+      b.appendChild(el('h3', null, 'Theme'));
+      var g = el('div', 'grid');
+      RLMStyle.themes.forEach(function (t) {
+        var pal = RLMStyle.palettes[t.id];
+        var btn = el('button', 'tile' + (P.theme === t.id ? ' sel' : ''));
+        var sw = el('span', 'sw');
+        sw.style.background = 'linear-gradient(135deg,' + pal.bg + ' 0 35%,' + pal.motorway + ' 35% 47%,' + pal.bg + ' 47% 58%,' + pal.primary + ' 58% 68%,' + pal.water + ' 68%)';
+        btn.appendChild(sw); btn.appendChild(el('span', null, t.name));
+        btn.onclick = function () { setTheme(t.id); openLayers(); };
+        g.appendChild(btn);
+      });
+      b.appendChild(g);
+
+      b.appendChild(el('h3', null, 'Mapped spots from OpenStreetMap (fixed locations)'));
+      var counts = {}; R.spots.all().forEach(function (s) { counts[s.kind] = (counts[s.kind] || 0) + 1; });
+      Object.keys(KINDS).forEach(function (k) {
+        b.appendChild(toggleRow(B.fixed(k, KINDS[k].color, KINDS[k].glyph), KINDS[k].name, counts[k] || 0, P.show[k], function (v) { P.show[k] = v; save(); refreshSpots(); }));
+      });
+      b.appendChild(el('h3', null, 'Driver reports (live, they fade out)'));
+      var rc = {}; R.reports.all().forEach(function (r) { rc[r.type] = (rc[r.type] || 0) + 1; });
+      Object.keys(TYPES).forEach(function (t) {
+        b.appendChild(toggleRow(B.report(t, TYPES[t].color, 0), TYPES[t].name, rc[t] || 0, P.showR[t], function (v) { P.showR[t] = v; save(); refreshReports(); }));
+      });
+      b.appendChild(el('p', 'small', R.reports.shared() ? 'Sharing is on: reports reach other drivers.' : 'Sharing is off: your reports stay on this phone.'));
+
+      b.appendChild(el('h3', null, 'Alerts'));
+      b.appendChild(toggleRow(null, 'Beep and vibrate', '', P.sound, function (v) { P.sound = v; save(); }));
+      b.appendChild(toggleRow(null, 'Speak alerts out loud', '', P.voice, function (v) { P.voice = v; save(); }));
+      b.appendChild(toggleRow(null, 'Show speed limit (from OpenStreetMap)', '', P.limits, function (v) { P.limits = v; save(); if (!v) $('limit').hidden = true; }));
+
+      var bs = el('div', 'btns');
+      var demo = el('button', 'btn ghost', S.demo ? 'Stop demo drive' : 'Demo drive');
+      demo.onclick = function () { closeSheet(); if (S.demo) { stopDemo(); S.pos = null; } else startDemo(); };
+      var clr = el('button', 'btn ghost', 'Clear my reports');
+      clr.onclick = function () { R.reports.clearMine(); toast('Your reports on this phone are cleared.'); closeSheet(); };
+      var about = el('button', 'btn ghost', 'About the data');
+      about.onclick = openAbout;
+      bs.appendChild(demo); bs.appendChild(clr); bs.appendChild(about); b.appendChild(bs);
+    });
+  }
+
+  function toggleRow(img, name, n, on, cb) {
+    var r = el('div', 'row'), l = el('label');
+    var c = el('input'); c.type = 'checkbox'; c.checked = !!on; c.onchange = function () { cb(c.checked); };
+    l.appendChild(c); if (img) l.appendChild(iconCanvas(img)); l.appendChild(el('span', null, name));
+    r.appendChild(l); if (n !== '') r.appendChild(el('span', 'n', String(n)));
+    return r;
+  }
+
+  function openAbout() {
+    openSheet('Where the data comes from', function (b) {
+      [['Map and 3D buildings', 'OpenFreeMap vector tiles built from OpenStreetMap. Building heights come from OpenStreetMap, so some buildings are flat or missing.'],
+       ['Police stations and cameras', 'FIXED spots people mapped in OpenStreetMap: police stations, speed cameras, red-light cameras, license plate readers such as Flock, traffic and other cameras. Loaded live from the Overpass API and saved on this phone for 12 hours. Some real cameras are not mapped yet; you can add them on OpenStreetMap.'],
+       ['Police cars', 'No public live feed of police car positions exists, so the app never shows where patrol cars are. Police markers with a badge are reports from drivers and fade after an hour.'],
+       ['Driver reports', R.reports.shared() ? 'Shared through this app\'s own Firebase database. Anyone using the app sees them near where they were reported.' : 'Kept on this phone only. Sharing between drivers turns on once a Firebase project is added (see README).'],
+       ['Speed limit', 'The posted limit tagged on the nearest road in OpenStreetMap. Many roads have none, so trust real signs.'],
+       ['Search', 'Nominatim, the OpenStreetMap place search.']
+      ].forEach(function (x) { b.appendChild(el('h3', null, x[0])); b.appendChild(el('p', null, x[1])); });
+      b.appendChild(el('p', 'small', 'Map data © OpenStreetMap contributors, ODbL. Tiles: OpenFreeMap, OpenMapTiles. Use it as a helper: watch the road and obey the law.'));
+    });
+  }
+
+  function openSearch() {
+    openSheet('Find a place', function (b) {
+      var f = el('form', 'search'), i = el('input'); i.type = 'search'; i.placeholder = 'Address or place'; i.required = true;
+      var go = el('button', 'btn', 'Search'); f.appendChild(i); f.appendChild(go); b.appendChild(f);
+      var list = el('div'); b.appendChild(list);
+      b.appendChild(el('p', 'small', 'Search by OpenStreetMap Nominatim.'));
+      setTimeout(function () { i.focus(); }, 50);
+      f.onsubmit = function (e) {
+        e.preventDefault(); list.textContent = 'Searching…';
+        var c = S.pos || { lat: map.getCenter().lat, lon: map.getCenter().lng };
+        var vb = [c.lon - 0.6, c.lat + 0.6, c.lon + 0.6, c.lat - 0.6].map(function (v) { return v.toFixed(3); }).join(',');
+        fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&countrycodes=us&viewbox=' + vb + '&q=' + encodeURIComponent(i.value))
+          .then(function (r) { return r.json(); }).then(function (rows) {
+            list.textContent = '';
+            if (!rows.length) { list.textContent = 'Nothing found. Try other words.'; return; }
+            rows.forEach(function (r) {
+              var btn = el('button', 'res', r.display_name);
+              btn.onclick = function () {
+                closeSheet(); S.follow = false; $('bCenter').hidden = false;
+                var p = { lat: +r.lat, lon: +r.lon };
+                map.flyTo({ center: [p.lon, p.lat], zoom: 16 }); setWaypoint(p);
+              };
+              list.appendChild(btn);
+            });
+          }).catch(function () { list.textContent = 'Search could not be reached.'; });
+      };
+    });
+  }
+
+  function toast(msg, ms) {
+    var t = $('toast'); t.textContent = msg; t.hidden = false;
+    clearTimeout(toast.t); toast.t = setTimeout(function () { t.hidden = true; }, ms || 3500);
+  }
+
+  // ---------- controls ----------
+  function setTheme(id) {
+    P.theme = id; save(); document.body.dataset.theme = id;
+    var m = document.querySelector('meta[name=theme-color]'); if (m) m.content = RLMStyle.palettes[id].bg;
+    map.setStyle(RLMStyle.build(id, P.threeD), { diff: false });
+  }
+  function set3D(on) {
+    P.threeD = on; save();
+    if (map.getLayer('buildings-3d')) {
+      map.setLayoutProperty('buildings-3d', 'visibility', on ? 'visible' : 'none');
+      map.setLayoutProperty('buildings-flat', 'visibility', on ? 'none' : 'visible');
+    }
+    map.easeTo({ pitch: on ? (P.mode === 'drive' ? 60 : 50) : 0, zoom: on && map.getZoom() < 15.5 ? 16 : map.getZoom(), duration: 700 });
+    paintButtons();
+  }
+  function setMode(m) {
+    P.mode = m; save();
+    if (m === 'drive') { S.follow = true; $('bCenter').hidden = true; map.easeTo({ zoom: 17, pitch: P.threeD ? 60 : 0, duration: 700 }); follow(false); }
+    else { map.easeTo({ zoom: 14, pitch: P.threeD ? 45 : 0, bearing: 0, padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: 700 }); }
+    paintButtons();
+  }
+  function paintButtons() {
+    $('bMode').textContent = P.mode === 'drive' ? 'Map' : 'Drive';
+    $('b3d').textContent = P.threeD ? '2D' : '3D';
+    $('b3d').title = P.threeD ? 'Switch to flat 2D view' : 'Switch to 3D view with buildings';
+    $('bNorth').textContent = P.headingUp ? 'N' : 'H';
+    $('bNorth').title = P.headingUp ? 'Turn north up' : 'Turn the map with my heading';
+    $('bNorth').classList.toggle('on', !P.headingUp);
+  }
+  $('bMode').onclick = function () { setMode(P.mode === 'drive' ? 'map' : 'drive'); };
+  $('b3d').onclick = function () { set3D(!P.threeD); };
+  $('bNorth').onclick = function () {
+    P.headingUp = !P.headingUp; save(); paintButtons();
+    if (!P.headingUp) map.easeTo({ bearing: 0 }); else follow(false);
+  };
+  $('bLayers').onclick = openLayers;
+  $('bSearch').onclick = openSearch;
+  $('bReport').onclick = function () { unlockAudio(); openReport(null); };
+  $('bCenter').onclick = function () { S.follow = true; $('bCenter').hidden = true; follow(false); };
+  map.on('dragstart', function () { if (S.follow) { S.follow = false; $('bCenter').hidden = false; } });
+  function unlockAudio() { try { S.audio = S.audio || new (window.AudioContext || window.webkitAudioContext)(); S.audio.resume(); } catch (e) {} }
+  document.addEventListener('pointerdown', unlockAudio, { once: true });
+  paintButtons();
+
+  // ---------- start ----------
+  map.on('load', function () { R.spots.load(map.getBounds()); });
+  startGPS(); startCompass();
+  if (inPreview) setTimeout(offerDemo, 1200);
+  if ('serviceWorker' in navigator && !inPreview && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+    navigator.serviceWorker.register('sw.js').catch(function () {});
+  }
+})(window.RLM);
