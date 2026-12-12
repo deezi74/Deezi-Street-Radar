@@ -43,6 +43,7 @@ body[data-theme=day] #wanted i.on{color:#111}
 #side{position:fixed;right:8px;top:calc(112px + var(--safe-t));display:flex;flex-direction:column;gap:8px;z-index:5}
 #side button{width:46px;height:46px;border-radius:12px;background:var(--hud);border:1px solid var(--line);display:grid;place-items:center;backdrop-filter:blur(6px)}
 #side .pill{font-family:var(--font);font-weight:700;font-size:16px;letter-spacing:.03em}
+#side button[hidden]{display:none}
 #side button.on{color:var(--acc);border-color:var(--acc)}
 
 #hud{position:fixed;left:8px;bottom:calc(30px + var(--safe-b));z-index:5;display:grid;grid-template-columns:auto auto;gap:6px;align-items:end}
@@ -88,7 +89,7 @@ form.search input{flex:1;font:inherit;font-size:16px;padding:10px 12px;border-ra
 .res{display:block;width:100%;text-align:left;padding:10px 4px;border-bottom:1px solid var(--line);background:none;font-size:14.5px}
 a{color:var(--acc)}
 .small{font-size:12.5px;color:var(--sub)}
-#err{position:fixed;left:8px;right:8px;bottom:calc(100px + var(--safe-b));z-index:30;background:#3a0d12;color:#ffd7db;border:1px solid #ff5a6a;border-radius:10px;padding:8px 10px;font-size:13px}
+#err{white-space:pre-line;position:fixed;left:8px;right:8px;bottom:calc(100px + var(--safe-b));z-index:30;background:#3a0d12;color:#ffd7db;border:1px solid #ff5a6a;border-radius:10px;padding:8px 10px;font-size:13px}
 
 .maplibregl-popup-content{background:var(--hud);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:14px;backdrop-filter:blur(6px);max-width:260px}
 .maplibregl-popup-tip{display:none}

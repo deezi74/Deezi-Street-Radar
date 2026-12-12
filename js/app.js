@@ -10,8 +10,16 @@
   var PREFS_KEY = 'rlm:prefs:v1';
 
   // ---------- error banner ----------
-  function showErr(msg) { var e = $('err'); e.textContent = msg; e.hidden = false; setTimeout(function () { e.hidden = true; }, 9000); }
-  window.addEventListener('error', function (e) { showErr('Something went wrong: ' + (e.message || 'unknown error')); });
+  var errs = [];
+  function showErr(msg) {
+    if (errs.indexOf(msg) < 0) errs.push(msg);   // keep the first error on top; it is usually the cause
+    var e = $('err'); e.textContent = errs.slice(0, 3).join('\n'); e.hidden = false;
+    clearTimeout(showErr.t); showErr.t = setTimeout(function () { e.hidden = true; errs = []; }, 12000);
+  }
+  window.addEventListener('error', function (e) {
+    var where = e.filename ? ' (' + String(e.filename).split('/').pop().split('?')[0] + ':' + e.lineno + ')' : '';
+    showErr('Something went wrong: ' + (e.message || 'unknown error') + where);
+  });
 
   // ---------- prefs ----------
   var P = { theme: 'night', threeD: true, mode: 'drive', headingUp: true, sound: true, voice: true, limits: true,
