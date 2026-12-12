@@ -54,7 +54,9 @@
   function openRadar() {
     setChip('radar'); ring(true);
     var c = A.center();
-    R.spots.load(new maplibregl.LngLat(c.lon, c.lat).toBounds(TWO_MI * 1.2));
+    var dLat = TWO_MI * 1.2 / 110540, dLon = TWO_MI * 1.2 / (111320 * Math.cos(c.lat * Math.PI / 180));
+    R.spots.load({ getSouth: function () { return c.lat - dLat; }, getNorth: function () { return c.lat + dLat; },
+      getWest: function () { return c.lon - dLon; }, getEast: function () { return c.lon + dLon; } });
     S.follow = false; $('bCenter').hidden = false;
     var b = A.circle(c, TWO_MI).geometry.coordinates[0], lo = b.map(function (p) { return p[0]; }), la = b.map(function (p) { return p[1]; });
     map.fitBounds([[Math.min.apply(null, lo), Math.min.apply(null, la)], [Math.max.apply(null, lo), Math.max.apply(null, la)]],
