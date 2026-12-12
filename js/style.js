@@ -10,6 +10,8 @@
   var GLYPHS = 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf';
   var FONT = ['Noto Sans Regular'];
   var FONT_B = ['Noto Sans Bold'];
+  // Satellite: USGS The National Map orthoimagery (US public domain, no key). Zoom 16 is its sharpest level.
+  var SAT = 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}';
 
   var PALETTES = {
     night: {
@@ -80,11 +82,15 @@
     ['motorway', ['motorway'], 'motorway', 2.6, 4]
   ];
 
-  function build(theme, threeD) {
+  function build(theme, threeD, sat) {
     var p = PALETTES[theme] || PALETTES.night;
     var layers = [];
 
     layers.push({ id: 'bg', type: 'background', paint: { 'background-color': p.bg } });
+    if (sat) {
+      layers.push({ id: 'sat', type: 'raster', source: 'sat',
+        paint: { 'raster-saturation': -0.15, 'raster-brightness-max': theme === 'day' ? 1 : 0.85, 'raster-fade-duration': 150 } });
+    }
 
     layers.push({ id: 'landuse-resid', type: 'fill', source: 'omt', 'source-layer': 'landuse',
       filter: cls(['residential', 'suburb', 'neighbourhood', 'commercial', 'retail', 'industrial']),
@@ -194,7 +200,23 @@
         'text-letter-spacing': 0.1 },
       paint: { 'text-color': p.place, 'text-halo-color': p.labelHalo, 'text-halo-width': 1.6 } });
 
+    if (sat) {
+      var hideIds = { 'landuse-resid': 1, 'landcover-wood': 1, 'landcover-grass': 1, 'landcover-sand': 1, park: 1, water: 1,
+        aeroway: 1, 'buildings-flat': 1, 'buildings-3d': 1 };
+      layers.forEach(function (l) {
+        if (hideIds[l.id]) { l.layout = l.layout || {}; l.layout.visibility = 'none'; }
+        else if (l.type === 'line' && /^road-(case-)?(path|service|minor)$/.test(l.id)) { l.paint['line-opacity'] = 0.35; }
+        else if (l.type === 'line' && /^road-/.test(l.id)) { l.paint['line-opacity'] = /case/.test(l.id) ? 0.5 : 0.75; }
+      });
+    }
+
     var dark = theme !== 'day';
+    var sources = {
+      omt: { type: 'vector', url: TILES,
+        attribution: '<a href="https://openfreemap.org" target="_blank">OpenFreeMap</a> · <a href="https://www.openmaptiles.org/" target="_blank">© OpenMapTiles</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank">© OpenStreetMap contributors</a>' }
+    };
+    if (sat) sources.sat = { type: 'raster', tiles: [SAT], tileSize: 256, maxzoom: 16,
+      attribution: 'Imagery: <a href="https://www.usgs.gov/programs/national-geospatial-program/national-map" target="_blank">USGS The National Map</a>' };
     return {
       version: 8,
       sky: {
@@ -205,15 +227,13 @@
       light: { anchor: 'viewport', color: '#ffffff', intensity: dark ? 0.35 : 0.5, position: [1.2, 210, 35] },
       name: 'Deezi Street Radar ' + theme,
       glyphs: GLYPHS,
-      sources: {
-        omt: { type: 'vector', url: TILES,
-          attribution: '<a href="https://openfreemap.org" target="_blank">OpenFreeMap</a> · <a href="https://www.openmaptiles.org/" target="_blank">© OpenMapTiles</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank">© OpenStreetMap contributors</a>' }
-      },
+      sources: sources,
       layers: layers
     };
   }
 
-  var api = { build: build, palettes: PALETTES, themes: THEMES };
+  var api = { build: build, palettes: PALETTES, themes: THEMES, TILES: TILES, GLYPHS: GLYPHS,
+    FONTS: ['Noto Sans Regular', 'Noto Sans Bold', 'Noto Sans Italic'] };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RLMStyle = api;
 })(this);

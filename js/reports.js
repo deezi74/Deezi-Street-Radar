@@ -13,7 +13,7 @@
   var TYPES = {
     police:   { name: 'Police', color: '#ff2d3d', ttl: HOUR, alert: true, threat: true, say: 'Police reported' },
     accident: { name: 'Accident', color: '#ff6a00', ttl: 90 * MIN, alert: true, say: 'Accident reported' },
-    camera:   { name: 'Camera', color: '#ffb400', ttl: 30 * DAY, alert: true, threat: true, say: 'Camera reported' },
+    camera:   { name: 'Camera', color: '#ffb400', ttl: 30 * DAY, alert: true, threat: true, say: 'Camera reported', cam: true },
     roadwork: { name: 'Road work', color: '#ffd400', ttl: 7 * DAY, alert: true, say: 'Road work' },
     hazard:   { name: 'Hazard', color: '#ff3df2', ttl: 2 * HOUR, alert: true, say: 'Hazard reported' }
   };

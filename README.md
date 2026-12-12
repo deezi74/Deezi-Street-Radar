@@ -9,8 +9,15 @@ A GTA-style real-life GPS map that runs in your phone's browser and installs lik
 - Report button: police, accident, camera, road work, hazard. Reports fade on their own.
 - Four themes: Neon night, Vice sunset, Classic radar, Day map.
 - 2D or 3D. In 3D the map tilts and buildings rise to their mapped height when you zoom in.
-- Speed readout, the road's posted limit when OpenStreetMap has it, search, and a waypoint (long-press the map) with a link to turn-by-turn in Google Maps.
-- Works offline for the app itself and recently seen map tiles.
+- Speed readout, the road's posted limit when OpenStreetMap has it, search, and a waypoint (long-press the map).
+- **Intro screens** on first open: five swipe screens that end by asking for location. Skip any time; Settings > Show intro again.
+- **Routes with turn-by-turn voice**: a purple GTA-style route line, the next turn at the top, time, miles and arrival time at the bottom. Drive off the route and it reroutes, then says "back on your route".
+- **Route camera count**: a pill such as "3 cameras on this route · 1 police" that counts down as you pass them. Tap it for the list.
+- **Camera-ahead alert**: what is ahead (plate reader, speed or red-light camera, police report), the distance counting down, the speed limit sign and your speed in a bubble that turns red when you are over.
+- **Voice co-pilot** (mic button): say "take me to Walmart in Gulfport", "nearest coffee", "how far", "cameras ahead" or "cancel route". It answers out loud. Browsers without voice typing get a text box.
+- **Offline maps**: download the West Coast (Waveland, Bay St. Louis, Diamondhead, Kiln, Picayune), the East Coast (Pass Christian, Long Beach, Gulfport, Biloxi) or the current view. The street map, labels, cameras and police spots then work with no signal.
+- **Quick chips**: Radar (cameras and police within 2 miles), Restaurant, Hotel and Coffee (nearest places, tap Go to route there).
+- **2D, 3D and satellite** switch on the left, with the Layers button under it.
 
 ## What is live and what is fixed
 
@@ -23,6 +30,10 @@ A GTA-style real-life GPS map that runs in your phone's browser and installs lik
 | Businesses and places | Fixed map | OpenStreetMap names in the map tiles |
 | Speed limit | Fixed | `maxspeed` on the nearest OpenStreetMap road (often missing) |
 | Driver reports | Live | This phone only, or shared through Firebase once set up |
+| Routes and turns | Live | OSRM on the FOSSGIS server `routing.openstreetmap.de` (backup: OSRM demo server), OpenStreetMap roads. Free community servers: one request a second at most, so reroutes wait at least 15 seconds |
+| Satellite photos | Fixed photos | USGS The National Map orthoimagery (US public domain). Needs a signal |
+| Restaurants, hotels, coffee | Fixed map | OpenStreetMap via Overpass; with no signal, from the downloaded map |
+| Voice co-pilot | Live | The browser's speech recognition (Chrome sends audio to Google to turn it into text); answers use the phone's own voice |
 
 Mississippi law (Miss. Code § 17-25-19) bans speed and red-light cameras, so mapped ones inside Mississippi are left out. Flock plate readers are allowed and do show; Bay St. Louis approved Flock cameras at busy intersections in 2024.
 
@@ -69,7 +80,7 @@ Open `http://localhost:8080` in ChromeOS Chrome (ChromeOS forwards Linux ports t
 
 ## Put it on GitHub Pages (public)
 
-Not done yet: GitHub Pages makes the app public on the internet, and free Pages needs a public repo.
+Live at https://deezi74.github.io/Deezi-Street-Radar/ (from the public repo deezi74/Deezi-Street-Radar). To set up your own copy:
 
 1. Create a repo on GitHub, for example `Deezi-Street-Radar`.
 2. Upload every file in this folder (including `.github/workflows/pages.yml` and `.nojekyll`) to `main`.
@@ -100,7 +111,7 @@ The Firebase web key is not a secret; the rules let anyone read reports and add 
 real-life-map/
 ├── index.html               app page
 ├── manifest.webmanifest     install as an app
-├── sw.js                    offline cache (app files + recent tiles)
+├── sw.js                    offline cache (app files, recent tiles, downloaded areas)
 ├── css/app.css              GTA-style HUD, sheets, themes
 ├── js/config.js             Firebase settings for shared reports (off by default)
 ├── js/style.js              map look for each theme, 2D and 3D layers
@@ -108,7 +119,12 @@ real-life-map/
 ├── js/verified.js           checked police stations (Coast) and the Mississippi camera ban
 ├── js/spots.js              police and camera spots from OpenStreetMap
 ├── js/reports.js            driver reports, local or Firestore
-├── js/app.js                GPS, HUD, alerts, wanted stars, search, waypoint
+├── js/intro.js              first-run intro screens and the location ask
+├── js/app.js                GPS, HUD, ahead alerts, wanted stars, search, waypoint, 2D/3D/satellite
+├── js/route.js              routes, turn-by-turn voice, reroute, route camera count
+├── js/copilot.js            voice co-pilot (speech in, spoken answers out)
+├── js/chips.js              Radar, Restaurant, Hotel, Coffee chips
+├── js/offline.js            offline map downloads (tiles, fonts, camera and police spots)
 ├── vendor/                  MapLibre GL JS 4.7.1 (BSD-3-Clause)
 ├── icons/                   app icons
 ├── firestore.rules          rules for shared reports
@@ -116,24 +132,32 @@ real-life-map/
 └── .github/workflows/pages.yml        GitHub Pages deploy
 ```
 
+## Offline maps
+
+Layers > **Offline maps** > Download. Each area is a separate download that you start, because OpenFreeMap's terms allow offline downloads of at most 3,000 map pieces and 50 MB each, 4 at a time. West Coast is about 800 pieces and East Coast about 400. Downloads stop at 50 MB. Tap **Update** now and then (OpenFreeMap updates weekly) and **Delete** to free the space.
+
+Offline you get the street map at full detail, labels, cameras and police spots, alerts, your speed and the route camera count for a route you already started. Routes, search, the speed limit lookup and satellite photos need a signal. Downloads need the installed app or GitHub Pages (`https://`), not a file opened from disk.
+
 ## Using it
 
 - **Map / Drive** button: full area north up, or the tilted follow camera.
-- **3D / 2D**: buildings and tilt on or off.
+- **2D / 3D / SAT** on the left: flat map, tilted map with buildings, or satellite photos.
+- **Mic** button: the co-pilot. Tap the card it shows to type instead.
+- **Go / Route here / Start route**: in search results, on places, on the waypoint and on a long-press. End a route with × on the bottom bar.
 - **N / H**: north up or turn with your heading.
-- **Layers** button: theme, which spots and reports show, alert sound and voice, demo drive, clear your reports.
-- Long-press the map: set a waypoint or report at that spot.
+- **Layers** button: theme, which spots and reports show, alert sound and voice, Offline maps, demo drive, show the intro again, clear your reports.
+- Long-press the map: route here, set a waypoint, or report at that spot.
 - Tap a spot or report for details. Tap **Not there** on a report that is gone.
 - If a real camera is missing, add it on openstreetmap.org (the app links to each spot there). New spots show after the 12-hour cache refreshes.
 
 ## Ideas for later
 
-- Turn-by-turn routes drawn on the map (needs a routing service such as OpenRouteService with a free key).
-- A purple GTA-style route line along roads to the waypoint.
+- Offline routing (a routing engine running on the phone).
+- Saved places such as Home and Work for the co-pilot.
 - Report photos and comments (needs Firebase Storage and moderation).
 - Mississippi DOT traffic camera stills, if MDOT allows reuse of its feed.
 - Android app wrapper (Trusted Web Activity) for the Play Store.
 
 ## Credits
 
-Map data © OpenStreetMap contributors (ODbL). Tiles: OpenFreeMap, schema © OpenMapTiles. Spots via the Overpass API. Search by Nominatim. Map engine: MapLibre GL JS. Use it as a helper, keep your eyes on the road, and follow traffic laws.
+Map data © OpenStreetMap contributors (ODbL); fix a wrong road at openstreetmap.org/fixthemap. Tiles: OpenFreeMap, schema © OpenMapTiles. Routes: OSRM, served by FOSSGIS and the OSRM project. Satellite: USGS The National Map. Spots and places via the Overpass API. Search by Nominatim. Map engine: MapLibre GL JS. Use it as a helper, keep your eyes on the road, and follow traffic laws.

@@ -13,13 +13,14 @@
   ];
   var TTL = 12 * 3600 * 1000;
   var KEY = 'rlm:cell:v1:';
+  var PACK = 'rlm:pack:v1:';   // offline download: kept until the area is deleted or downloaded again
 
   var KINDS = {
-    police:   { name: 'Police stations', color: '#2f7bff', glyph: 'star', alert: false, threat: true },
-    speed:    { name: 'Speed cameras', color: '#ffb400', glyph: 'cam', alert: true, threat: true, say: 'Speed camera' },
-    redlight: { name: 'Red-light cameras', color: '#ff2d3d', glyph: 'light', alert: true, threat: true, say: 'Red light camera' },
-    alpr:     { name: 'Plate readers (Flock, ALPR)', color: '#b04dff', glyph: 'lpr', alert: true, threat: true, say: 'Plate reader camera' },
-    traffic:  { name: 'Traffic cameras', color: '#1fbf6a', glyph: 'cam', alert: false, threat: false },
+    police:   { name: 'Police stations', color: '#2f7bff', glyph: 'star', alert: false, threat: true, short: 'Police station' },
+    speed:    { name: 'Speed cameras', color: '#ffb400', glyph: 'cam', alert: true, threat: true, say: 'Speed camera', short: 'Speed camera', cam: true },
+    redlight: { name: 'Red-light cameras', color: '#ff2d3d', glyph: 'light', alert: true, threat: true, say: 'Red light camera', short: 'Red-light camera', cam: true },
+    alpr:     { name: 'Plate readers (Flock, ALPR)', color: '#b04dff', glyph: 'lpr', alert: true, threat: true, say: 'Plate reader camera', short: 'Plate reader camera', cam: true },
+    traffic:  { name: 'Traffic cameras', color: '#1fbf6a', glyph: 'cam', alert: false, threat: false, cam: true },
     cctv:     { name: 'Other surveillance cameras', color: '#7d8794', glyph: 'cam', alert: false, threat: false }
   };
 
@@ -72,15 +73,19 @@
   var listeners = [];
   var status = { loading: 0, error: null };
 
-  function readCache(cell) {
+  function readCache(cell, anyAge) {
     try {
       var raw = localStorage.getItem(KEY + cell);
       if (!raw) return null;
       var o = JSON.parse(raw);
-      if (Date.now() - o.t > TTL) return null;
+      if (!anyAge && Date.now() - o.t > TTL) return null;
       return o.items;
     } catch (e) { return null; }
   }
+  function readPack(cell) {
+    try { var o = JSON.parse(localStorage.getItem(PACK + cell) || 'null'); return o ? o.items : null; } catch (e) { return null; }
+  }
+  function cellOf(lat, lon) { return Math.floor(lon * 10) + '_' + Math.floor(lat * 10); }
   function writeCache(cell, items) {
     try { localStorage.setItem(KEY + cell, JSON.stringify({ t: Date.now(), items: items })); }
     catch (e) { // full: drop old cells
@@ -130,21 +135,71 @@
     fetchCell(cell).then(function (items) {
       mem[cell] = items; writeCache(cell, items); status.error = null;
     }).catch(function (err) {
-      status.error = String(err && err.message || err);
+      // no signal: keep the offline copy or an older saved copy
+      var old = readPack(cell) || readCache(cell, true);
+      if (old) mem[cell] = old; else status.error = String(err && err.message || err);
     }).then(function () {
       delete pending[cell]; busy = false; status.loading = queue.length; emit();
       setTimeout(pump, 400);
     });
   }
 
-  function load(bounds) {
-    cellsFor(bounds).forEach(function (c) {
+  function loadCells(cells) {
+    cells.forEach(function (c) {
       if (mem[c] || pending[c]) return;
       var cached = readCache(c);
       if (cached) { mem[c] = cached; return; }
+      var pack = readPack(c);
+      if (pack) { mem[c] = pack; if (!navigator.onLine) return; } // show the offline copy at once, refresh when online
       pending[c] = 1; queue.push(c);
     });
     emit(); pump();
+  }
+  function load(bounds) { loadCells(cellsFor(bounds)); }
+
+  // cells a route passes through (and their neighbours), nearest first
+  function loadAlong(coords, max) {
+    var seen = {}, out = [];
+    coords.forEach(function (c) {
+      for (var dx = -1; dx <= 1; dx++) for (var dy = -1; dy <= 1; dy++) {
+        var lon = c[0] + dx * 0.004, lat = c[1] + dy * 0.004;   // ~400 m either side
+        var id = cellOf(lat, lon);
+        if (!seen[id]) { seen[id] = 1; out.push(id); }
+      }
+    });
+    loadCells(out.slice(0, max || 60));
+  }
+
+  // one Overpass request for a whole area, saved per cell with no expiry (offline maps)
+  function downloadArea(s, w, n, e, signal) {
+    var ep = ENDPOINTS[0];
+    return fetch(ep, { method: 'POST', signal: signal, headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: 'data=' + encodeURIComponent(query(s, w, n, e).replace('[timeout:25]', '[timeout:90]')) })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (j) {
+        var items = parse(j), by = {};
+        for (var y = Math.floor(s * 10); y <= Math.floor(n * 10); y++)
+          for (var x = Math.floor(w * 10); x <= Math.floor(e * 10); x++) by[x + '_' + y] = [];
+        items.forEach(function (it) { var c = cellOf(it.lat, it.lon); if (by[c]) by[c].push(it); });
+        Object.keys(by).forEach(function (c) {
+          try { localStorage.setItem(PACK + c, JSON.stringify({ t: Date.now(), items: by[c] })); } catch (err) {}
+          mem[c] = by[c];
+        });
+        emit();
+        return items.length;
+      });
+  }
+  function deleteArea(s, w, n, e) {
+    for (var y = Math.floor(s * 10); y <= Math.floor(n * 10); y++)
+      for (var x = Math.floor(w * 10); x <= Math.floor(e * 10); x++) try { localStorage.removeItem(PACK + x + '_' + y); } catch (err) {}
+  }
+
+  // general Overpass helper (nearby places for the quick chips)
+  function overpass(q, tryIdx) {
+    var ep = ENDPOINTS[(tryIdx || 0) % ENDPOINTS.length];
+    return fetch(ep, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'data=' + encodeURIComponent(q) })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .catch(function (err) { if ((tryIdx || 0) < ENDPOINTS.length - 1) return overpass(q, (tryIdx || 0) + 1); throw err; });
   }
 
   // ---------- checks: checked stations, state camera ban, spots hidden by the user ----------
@@ -233,7 +288,7 @@
   geocodeChecked();
 
   R.spots = {
-    KINDS: KINDS, load: load, all: all, status: status, speedLimit: speedLimit, classify: classify,
+    KINDS: KINDS, load: load, loadAlong: loadAlong, downloadArea: downloadArea, deleteArea: deleteArea, overpass: overpass, all: all, status: status, speedLimit: speedLimit, classify: classify,
     hide: hide, unhideAll: unhideAll, dropped: function () { return dropped; }, verified: V,
     onChange: function (f) { listeners.push(f); }
   };
