@@ -1,12 +1,14 @@
 /* Deezi Street Radar service worker: app works offline, recent map tiles are kept,
  * and downloaded Coast areas (Offline maps) are served with no signal. */
-var SHELL = 'rlm-shell-v3', TILES = 'rlm-tiles-v1', OFFLINE = 'rlm-offline-v1', MAX_TILES = 1500;
+var SHELL = 'rlm-shell-v4', TILES = 'rlm-tiles-v1', OFFLINE = 'rlm-offline-v1', MAX_TILES = 1500;
 var FILES = ['./', 'index.html', 'css/app.css', 'js/config.js', 'js/style.js', 'js/blips.js', 'js/verified.js', 'js/spots.js',
   'js/reports.js', 'js/intro.js', 'js/app.js', 'js/route.js', 'js/copilot.js', 'js/chips.js', 'js/offline.js',
   'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'manifest.webmanifest',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', function (e) {
-  e.waitUntil(caches.open(SHELL).then(function (c) { return c.addAll(FILES); }).then(function () { return self.skipWaiting(); }));
+  e.waitUntil(caches.open(SHELL).then(function (c) {
+    return c.addAll(FILES.map(function (f) { return new Request(f, { cache: 'reload' }); }));
+  }).then(function () { return self.skipWaiting(); }));
 });
 self.addEventListener('activate', function (e) {
   e.waitUntil(caches.keys().then(function (ks) {
@@ -46,8 +48,8 @@ self.addEventListener('fetch', function (e) {
     return;
   }
   if (u.origin === location.origin) {
-    // app files: network first so updates show, cache when offline
-    e.respondWith(fetch(e.request).then(function (r) {
+    // app files: always ask the server (no stale browser copy), saved copy when offline
+    e.respondWith(fetch(e.request, { cache: 'no-cache' }).then(function (r) {
       if (r.ok) { var copy = r.clone(); caches.open(SHELL).then(function (c) { c.put(e.request, copy); }); }
       return r;
     }).catch(function () { return caches.match(e.request, { ignoreSearch: true }); }));
