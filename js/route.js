@@ -4,6 +4,7 @@
  */
 (function (R) {
   'use strict';
+  if (!R.app) return;   // the map could not start (no WebGL)
   var A = R.app, map = A.map, S = A.S, P = A.P, $ = function (id) { return document.getElementById(id); };
   var SERVERS = ['https://routing.openstreetmap.de/routed-car/route/v1/driving/', 'https://router.project-osrm.org/route/v1/driving/'];
   var RAD = Math.PI / 180;

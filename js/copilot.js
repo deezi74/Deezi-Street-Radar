@@ -6,6 +6,7 @@
  */
 (function (R) {
   'use strict';
+  if (!R.app) return;   // the map could not start (no WebGL)
   var A = R.app, S = A.S, $ = function (id) { return document.getElementById(id); };
   var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   var rec = null, listening = false, hideT;

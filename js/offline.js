@@ -7,6 +7,7 @@
  */
 (function (R) {
   'use strict';
+  if (!R.app) return;   // the map could not start (no WebGL)
   var A = R.app, map = A.map, $ = function (id) { return document.getElementById(id); };
   var CACHE = 'rlm-offline-v1', META = 'rlm:offline:v1';
   var MAX_TILES = 3000, MAX_BYTES = 50 * 1024 * 1024, PARALLEL = 4, MAXZ = 14;

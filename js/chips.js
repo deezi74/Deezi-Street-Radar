@@ -4,6 +4,7 @@
  */
 (function (R) {
   'use strict';
+  if (!R.app) return;   // the map could not start (no WebGL)
   var A = R.app, map = A.map, S = A.S, $ = function (id) { return document.getElementById(id); };
   var TWO_MI = 3219;
   var CAT = {

@@ -1,6 +1,6 @@
 /* Deezi Street Radar service worker: app works offline, recent map tiles are kept,
  * and downloaded Coast areas (Offline maps) are served with no signal. */
-var SHELL = 'rlm-shell-v4', TILES = 'rlm-tiles-v1', OFFLINE = 'rlm-offline-v1', MAX_TILES = 1500;
+var SHELL = 'rlm-shell-v5', TILES = 'rlm-tiles-v1', OFFLINE = 'rlm-offline-v1', MAX_TILES = 1500;
 var FILES = ['./', 'index.html', 'css/app.css', 'js/config.js', 'js/style.js', 'js/blips.js', 'js/verified.js', 'js/spots.js',
   'js/reports.js', 'js/intro.js', 'js/app.js', 'js/route.js', 'js/copilot.js', 'js/chips.js', 'js/offline.js',
   'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'manifest.webmanifest',

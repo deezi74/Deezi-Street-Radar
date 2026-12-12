@@ -65,11 +65,18 @@
 
   // ---------- map ----------
   document.body.dataset.theme = P.theme;
-  var map = new maplibregl.Map({
+  var map;
+  try { map = new maplibregl.Map({
     container: 'map', style: RLMStyle.build(P.theme, P.threeD, P.view === 'sat'),
     center: [START.lon, START.lat], zoom: 15, pitch: P.threeD ? 55 : P.view === 'sat' ? 30 : 0, maxPitch: 75,
     attributionControl: false, dragRotate: true, pitchWithRotate: true
-  });
+  }); } catch (err) {
+    // no WebGL (old phone, battery saver, or a locked-down browser): say so plainly instead of a blank screen
+    var box = $('err'); box.hidden = false;
+    box.textContent = 'This browser can\'t draw the map because WebGL is turned off. Open Street Radar in Chrome on your phone, ' +
+      'or turn on hardware acceleration in the browser settings, then reload.';
+    return;
+  }
   map.addControl(new maplibregl.AttributionControl({ compact: true,
     customAttribution: 'Spots: <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> via Overpass · Routes: <a href="https://project-osrm.org" target="_blank">OSRM</a> · <a href="https://www.openstreetmap.org/fixthemap" target="_blank">Fix the map</a>' }), 'bottom-left');
   map.touchZoomRotate.enableRotation();

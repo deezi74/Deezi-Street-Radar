@@ -107,7 +107,8 @@
       later.hidden = !last; skip.hidden = last;
     }
     track.addEventListener('scroll', function () {
-      var i = Math.round(track.scrollLeft / Math.max(1, track.clientWidth));
+      if (!track.clientWidth) return;
+      var i = Math.round(track.scrollLeft / track.clientWidth);
       if (i !== idx) { idx = i; paint(); }
     }, { passive: true });
     cont.onclick = function () {
