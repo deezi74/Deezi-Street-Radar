@@ -217,10 +217,10 @@
       if (opts && opts.reroute) {
         var diff = prevLeft != null ? Math.round((route.duration - prevLeft) / 60) : 0;
         pilot('Rerouting to ' + dest.name, 'New route · ' + (diff > 0 ? '+' + diff + ' min' : fmtTime(route.duration)), 6000);
-        A.say('New route. ' + sayTime(route.duration) + '. You are back on your route.');
+        A.say('New route. ' + sayTime(route.duration) + '. You are back on your route.', 'reroute');
       } else {
         pilot('Route to ' + dest.name, fmtTime(route.duration) + ' · ' + A.fmtDist(route.distance) + (c.cams ? ' · ' + camLine(c) : ''), 6000);
-        A.say('Route to ' + dest.name + '. ' + sayTime(route.duration) + tail + '.');
+        A.say('Route to ' + dest.name + '. ' + sayTime(route.duration) + tail + '.', 'route');
       }
     }, 900);   // give the camera count a moment
   }
@@ -276,7 +276,7 @@
     if (st.offN >= 3 && !st.off) {
       st.off = true;
       pilot('Off route', 'Finding a new route to ' + st.dest.name, 6000);
-      A.say('You are off route. Finding a new route.');
+      A.say('You are off route. Finding a new route.', 'reroute');
       reroute();
     } else if (st.off && q.d < 25) {
       st.off = false; st.offN = 0; clearTimeout(st.rt);
@@ -287,7 +287,7 @@
     var left = st.total - st.prog;
     if ((left < 35 || A.dist(S.pos, st.dest) < 30) && Date.now() - st.born > 5000) {
       var name = st.dest.name;
-      A.say('You have arrived at ' + name + '.');
+      A.say('You have arrived at ' + name + '.', 'arrive');
       pilot('You have arrived', name, 6000);
       clear();
       return;
@@ -298,8 +298,8 @@
       var v = Math.max(S.speed || 0, 8), far = Math.min(1200, Math.max(250, v * 30)), near = Math.min(200, Math.max(50, v * 7));
       var key = n.step.at.toFixed(0), a = st.ann[key] = st.ann[key] || {};
       if (n.step.type !== 'arrive') {
-        if (!a.near && n.d <= near) { a.near = a.far = true; A.say(instr(n.step) + '.'); }
-        else if (!a.far && n.d <= far && n.d > near * 1.6) { a.far = true; A.say('In ' + speak(n.d) + ', ' + instr(n.step).charAt(0).toLowerCase() + instr(n.step).slice(1) + '.'); }
+        if (!a.near && n.d <= near) { a.near = a.far = true; A.say(instr(n.step) + '.', 'turn'); }
+        else if (!a.far && n.d <= far && n.d > near * 1.6) { a.far = true; A.say('In ' + speak(n.d) + ', ' + instr(n.step).charAt(0).toLowerCase() + instr(n.step).slice(1) + '.', 'turn'); }
       }
     }
   }

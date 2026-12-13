@@ -150,6 +150,17 @@ Offline you get the street map at full detail, labels, cameras and police spots,
 - Tap a spot or report for details. Tap **Not there** on a report that is gone.
 - If a real camera is missing, add it on openstreetmap.org (the app links to each spot there). New spots show after the 12-hour cache refreshes.
 
+## Themes, rides, voices, gas and addresses (added Dec 13, 2026)
+
+- **Map themes:** eight looks. The original four (Neon night, Vice sunset, Classic radar, Day map) are unchanged; Old West, Wasteland, Holiday lights and Plain street are new. Pick in Settings or in setup.
+- **Your ride:** the marker that turns with you. Radar arrow (the original, still the default), GPS arrow, Neon bike, Horse, Go-kart, Dune buggy, Speedboat, Hover car. They are shaded top-down pictures with a colored glow that tilt with the 3D view, not full 3D models.
+- **Voice styles:** Standard is the original voice. Calm, Hype, Cartoon, Dispatch and Cowboy change the pitch and speed of the phone's own voice and add a few lines of their own to turns, new routes, arrivals and alerts. Tap one to hear a sample.
+- **Setup:** after the original five intro screens come three steps (theme, ride, voice) with a progress bar on top. If you have already seen the intro, only the three steps show, once. Settings > Show intro again runs it all.
+- **You are on:** a label above your marker with the street name, and the house number when you are zoomed in close. Turn it off in Settings. It reads names from the map tiles, so it works offline too.
+- **Addresses:** house numbers appear on the map at zoom 17 and closer. Long press a spot to see its address.
+- **Gas:** the Gas chip lists nearby stations from OpenStreetMap, shows the weekly Gulf Coast regular price (U.S. Energy Information Administration, region PADD 3, which includes Mississippi; there is no Mississippi-only weekly figure), and lets drivers add the price they see at a station. Station prices stay on the phone until Firebase sharing is set up (same as reports; `firestore.rules` now has a `gasprices` section to publish). No free live feed of every station's price exists in the U.S.
+- **Weekly price refresh:** the Pages workflow runs each Tuesday and on every push, and writes `data/gas-average.json` from the EIA series on FRED (`.github/gas_average.py`). If that fetch fails, the saved file is kept.
+
 ## Ideas for later
 
 - Offline routing (a routing engine running on the phone).

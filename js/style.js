@@ -53,14 +53,65 @@
       rail: '#5c6167', path: '#4f5a52',
       label: '#f4f5f6', labelHalo: '#1f2225', roadLabel: '#e0e3e6', waterLabel: '#a9d2ef',
       place: '#ffffff', glow: 0
+    },
+    // added Dec 13: four more looks
+    west: {   // Old West: sepia paper, ink roads, rust highways
+      bg: '#d9c39a', land: '#dcc69d', resid: '#d2b98c', wood: '#b9a170', grass: '#c8b07e',
+      park: '#bda46f', water: '#9fb3a8', waterLine: '#7f968a', sand: '#e6d2a6',
+      bldg: '#c2a677', bldgTop: '#a88b5c', bldgLine: '#8e7349',
+      casing: '#5b4329', minor: '#efe0bd', service: '#e6d3ab', tertiary: '#f3e3bc',
+      secondary: '#e9c98c', primary: '#d9a45b', trunk: '#c4823e', motorway: '#a3532a',
+      rail: '#5b4329', path: '#8e7349',
+      label: '#3b2a17', labelHalo: '#ead8b2', roadLabel: '#4a3520', waterLabel: '#3f5c52',
+      place: '#2b1d0e', glow: 0
+    },
+    waste: {   // wasteland: dark olive ground, toxic green roads
+      bg: '#14180f', land: '#171c11', resid: '#1d2314', wood: '#1f2a14', grass: '#232e15',
+      park: '#263316', water: '#13221e', waterLine: '#1f3a30', sand: '#3a3520',
+      bldg: '#262b1c', bldgTop: '#3a4128', bldgLine: '#323823',
+      casing: '#080a05', minor: '#3d4628', service: '#2d331e', tertiary: '#6a7a38',
+      secondary: '#93a844', primary: '#b6ff3a', trunk: '#b6ff3a', motorway: '#ffb000',
+      rail: '#4a4a30', path: '#3f4a2a',
+      label: '#e6f5c8', labelHalo: '#080a05', roadLabel: '#d4eaa6', waterLabel: '#7fc9a6',
+      place: '#f4ffd9', glow: 0.4
+    },
+    holiday: {   // holiday: deep pine night, candy-red and gold roads, snowy parks
+      bg: '#0e1f1a', land: '#10231d', resid: '#142a23', wood: '#0f3326', grass: '#173b2d',
+      park: '#e8f1f4', water: '#0f2a40', waterLine: '#1d4a6b', sand: '#d8e4ea',
+      bldg: '#1c3a2f', bldgTop: '#7a1f2b', bldgLine: '#24493b',
+      casing: '#06110d', minor: '#3a5a4c', service: '#2a463b', tertiary: '#cfe3ea',
+      secondary: '#ffd166', primary: '#ff3b4f', trunk: '#ff3b4f', motorway: '#ffd166',
+      rail: '#5a7a6c', path: '#4a6a5c',
+      label: '#fff8e8', labelHalo: '#06110d', roadLabel: '#ffe9e9', waterLabel: '#9fd6ff',
+      place: '#ffffff', glow: 0.4
+    },
+    street: {   // plain street look: light grey land, white roads, like an everyday car map
+      bg: '#f2f3f5', land: '#f2f3f5', resid: '#eceef1', wood: '#d3e8cc', grass: '#dcecd5',
+      park: '#cfe7c6', water: '#aad3f2', waterLine: '#8fc2ea', sand: '#f5ecd2',
+      bldg: '#e1e3e8', bldgTop: '#d2d5dc', bldgLine: '#cfd2d8',
+      casing: '#c3c8d0', minor: '#ffffff', service: '#ffffff', tertiary: '#ffffff',
+      secondary: '#ffffff', primary: '#fde293', trunk: '#fbd06b', motorway: '#f6b95a',
+      rail: '#b9bec6', path: '#c9ced6',
+      label: '#3c4043', labelHalo: '#ffffff', roadLabel: '#5f6368', waterLabel: '#3a77a8',
+      place: '#202124', glow: 0
     }
   };
   var THEMES = [
     { id: 'night', name: 'Neon night', dark: true },
     { id: 'vice', name: 'Vice sunset', dark: true },
     { id: 'classic', name: 'Classic radar', dark: true },
-    { id: 'day', name: 'Day map', dark: false }
+    { id: 'day', name: 'Day map', dark: false },
+    { id: 'west', name: 'Old West', dark: false },
+    { id: 'waste', name: 'Wasteland', dark: true },
+    { id: 'holiday', name: 'Holiday lights', dark: true },
+    { id: 'street', name: 'Plain street', dark: false }
   ];
+  // sky colors for the new looks (the first four keep their original sky)
+  var SKY = {
+    west: ['#f0c98a', '#e8b36a'], waste: ['#1c2210', '#6a7a20'],
+    holiday: ['#07121f', '#2a4a6a'], street: ['#cfe6ff', '#f4f8ff']
+  };
+  function isLight(theme) { var t = THEMES.filter(function (x) { return x.id === theme; })[0]; return t ? !t.dark : false; }
 
   function cls(list) { return ['match', ['get', 'class'], list, true, false]; }
 
@@ -89,7 +140,7 @@
     layers.push({ id: 'bg', type: 'background', paint: { 'background-color': p.bg } });
     if (sat) {
       layers.push({ id: 'sat', type: 'raster', source: 'sat',
-        paint: { 'raster-saturation': -0.15, 'raster-brightness-max': theme === 'day' ? 1 : 0.85, 'raster-fade-duration': 150 } });
+        paint: { 'raster-saturation': -0.15, 'raster-brightness-max': isLight(theme) ? 1 : 0.85, 'raster-fade-duration': 150 } });
     }
 
     layers.push({ id: 'landuse-resid', type: 'fill', source: 'omt', 'source-layer': 'landuse',
@@ -122,7 +173,7 @@
       layers.push({ id: 'road-case-' + r[0], type: 'line', source: 'omt', 'source-layer': 'transportation',
         minzoom: r[4], filter: ['all', cls(r[1]), ['!=', ['get', 'brunnel'], 'tunnel']],
         layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: { 'line-color': p.casing, 'line-width': w(r[3] * 1.5), 'line-opacity': p.glow === 0 && theme === 'day' ? 0.9 : 0.8 } });
+        paint: { 'line-color': p.casing, 'line-width': w(r[3] * 1.5), 'line-opacity': p.glow === 0 && isLight(theme) ? 0.9 : 0.8 } });
     });
     if (p.glow) {
       // neon glow under major roads (night only)
@@ -176,7 +227,13 @@
       filter: ['all', poiFilter, ['any', ['>=', ['zoom'], 16.5], ['<=', ['coalesce', ['get', 'rank'], 99], 20]]],
       layout: { 'text-field': ['coalesce', ['get', 'name:en'], ['get', 'name']], 'text-font': FONT, 'text-size': 11.5,
         'text-anchor': 'left', 'text-offset': [0.8, 0], 'text-max-width': 9, 'text-optional': true, 'text-padding': 3 },
-      paint: { 'text-color': theme === 'day' ? '#333' : group, 'text-halo-color': p.labelHalo, 'text-halo-width': 1.4 } });
+      paint: { 'text-color': isLight(theme) ? '#333' : group, 'text-halo-color': p.labelHalo, 'text-halo-width': 1.4 } });
+
+    // house numbers, only when zoomed right in (added Dec 13)
+    layers.push({ id: 'housenumber', type: 'symbol', source: 'omt', 'source-layer': 'housenumber', minzoom: 17,
+      layout: { 'text-field': ['get', 'housenumber'], 'text-font': FONT, 'text-size': ['interpolate', ['linear'], ['zoom'], 17, 10, 19, 13],
+        'text-padding': 2, 'text-allow-overlap': false },
+      paint: { 'text-color': p.roadLabel, 'text-opacity': 0.85, 'text-halo-color': p.labelHalo, 'text-halo-width': 1.2 } });
 
     // labels
     layers.push({ id: 'water-name', type: 'symbol', source: 'omt', 'source-layer': 'water_name', minzoom: 9,
@@ -210,18 +267,19 @@
       });
     }
 
-    var dark = theme !== 'day';
+    var dark = !isLight(theme);
     var sources = {
       omt: { type: 'vector', url: TILES,
         attribution: '<a href="https://openfreemap.org" target="_blank">OpenFreeMap</a> · <a href="https://www.openmaptiles.org/" target="_blank">© OpenMapTiles</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank">© OpenStreetMap contributors</a>' }
     };
     if (sat) sources.sat = { type: 'raster', tiles: [SAT], tileSize: 256, maxzoom: 16,
       attribution: 'Imagery: <a href="https://www.usgs.gov/programs/national-geospatial-program/national-map" target="_blank">USGS The National Map</a>' };
+    var sky = SKY[theme];
     return {
       version: 8,
       sky: {
-        'sky-color': dark ? (theme === 'vice' ? '#2a1450' : '#0a0f1a') : '#9fd3ff',
-        'horizon-color': dark ? (theme === 'vice' ? '#ff7a59' : '#1d3550') : '#e8f4ff',
+        'sky-color': sky ? sky[0] : dark ? (theme === 'vice' ? '#2a1450' : '#0a0f1a') : '#9fd3ff',
+        'horizon-color': sky ? sky[1] : dark ? (theme === 'vice' ? '#ff7a59' : '#1d3550') : '#e8f4ff',
         'fog-color': p.bg, 'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.7
       },
       light: { anchor: 'viewport', color: '#ffffff', intensity: dark ? 0.35 : 0.5, position: [1.2, 210, 35] },
@@ -232,7 +290,22 @@
     };
   }
 
-  var api = { build: build, palettes: PALETTES, themes: THEMES, TILES: TILES, GLYPHS: GLYPHS,
+  // small round map picture for the theme pickers (drawn from the theme's own colors)
+  function preview(theme) {
+    var p = PALETTES[theme] || PALETTES.night;
+    var road = function (d, c, wdt) { return '<path d="' + d + '" stroke="' + p.casing + '" stroke-width="' + (wdt + 3) + '" fill="none" stroke-linecap="round"/>' +
+      '<path d="' + d + '" stroke="' + c + '" stroke-width="' + wdt + '" fill="none" stroke-linecap="round"/>'; };
+    return '<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
+      '<rect width="100" height="100" fill="' + p.land + '"/>' +
+      '<path d="M0 72 C 25 66 40 82 64 76 S 100 70 100 70 V100 H0z" fill="' + p.water + '"/>' +
+      '<rect x="8" y="10" width="26" height="22" rx="3" fill="' + p.park + '"/>' +
+      '<rect x="58" y="12" width="16" height="14" rx="2" fill="' + p.bldgTop + '"/><rect x="76" y="30" width="14" height="16" rx="2" fill="' + p.bldg + '"/>' +
+      '<rect x="12" y="42" width="14" height="12" rx="2" fill="' + p.bldg + '"/>' +
+      road('M-5 40 L105 52', p.minor, 3) + road('M44 -5 L52 105', p.secondary, 4) + road('M-5 18 C 30 26 70 4 105 14', p.primary, 5) +
+      road('M80 -5 L66 105', p.motorway, 6) + '</svg>';
+  }
+
+  var api = { build: build, preview: preview, isLight: isLight, palettes: PALETTES, themes: THEMES, TILES: TILES, GLYPHS: GLYPHS,
     FONTS: ['Noto Sans Regular', 'Noto Sans Bold', 'Noto Sans Italic'] };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RLMStyle = api;

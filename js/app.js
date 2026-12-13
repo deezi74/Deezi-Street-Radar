@@ -29,6 +29,10 @@
     Object.keys(saved).forEach(function (k) { if (k === 'show' || k === 'showR') Object.assign(P[k], saved[k]); else P[k] = saved[k]; });
   } } catch (e) {}
   if (!RLMStyle.palettes[P.theme]) P.theme = 'night';
+  // added Dec 13: ride marker, voice style, "You are on" street label (defaults keep the original look)
+  if (!B.RIDES || !B.RIDES.some(function (r) { return r.id === P.ride; })) P.ride = 'arrow';
+  if (!R.voices || !R.voices.STYLES.some(function (v) { return v.id === P.voiceStyle; })) P.voiceStyle = 'standard';
+  if (P.streetLabel == null) P.streetLabel = true;
   if (['2d', '3d', 'sat'].indexOf(P.view) < 0) P.view = P.threeD ? '3d' : '2d';
   P.threeD = P.view === '3d';
   function save() { try { localStorage.setItem(PREFS_KEY, JSON.stringify(P)); } catch (e) {} }
@@ -97,7 +101,20 @@
     Object.keys(TYPES).forEach(function (t) { if (!map.hasImage('rp-' + t)) map.addImage('rp-' + t, B.report(t, TYPES[t].color, 0), { pixelRatio: B.S }); });
     if (!map.hasImage('player')) map.addImage('player', B.player('#ffffff'), { pixelRatio: B.S });
     if (!map.hasImage('wp')) map.addImage('wp', B.waypoint(), { pixelRatio: B.S });
+    if (B.RIDES) B.RIDES.forEach(function (r) { if (r.id !== 'arrow' && !map.hasImage('ride-' + r.id)) map.addImage('ride-' + r.id, B.ride(r.id), { pixelRatio: B.S }); });
   }
+  // ---------- ride marker (added Dec 13) ----------
+  function rideInfo() { return (B.RIDES || []).filter(function (r) { return r.id === P.ride; })[0] || { id: 'arrow', glow: null }; }
+  function paintRide() {
+    if (!map.getLayer('me')) return;
+    var r = rideInfo();
+    map.setLayoutProperty('me', 'icon-image', r.id === 'arrow' ? 'player' : 'ride-' + r.id);
+    if (map.getLayer('me-glow')) {
+      map.setPaintProperty('me-glow', 'circle-color', r.glow || '#ffffff');
+      map.setPaintProperty('me-glow', 'circle-opacity', r.glow ? 0.45 : 0);
+    }
+  }
+  function setRide(id) { P.ride = id; save(); paintRide(); }
 
   function addOverlays() {
     addImages();
@@ -127,10 +144,15 @@
         'icon-ignore-placement': true, 'icon-size': ['interpolate', ['linear'], ['zoom'], 10, 0.7, 16, 1.1] } });
     map.addLayer({ id: 'wp', type: 'symbol', source: 'wp',
       layout: { 'icon-image': 'wp', 'icon-anchor': 'bottom', 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
+    // soft colored glow under the ride (none under the original arrow)
+    map.addLayer({ id: 'me-glow', type: 'circle', source: 'me',
+      paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 12, 17, 30], 'circle-blur': 0.9, 'circle-opacity': 0,
+        'circle-color': '#ffffff', 'circle-pitch-alignment': 'map' } });
     map.addLayer({ id: 'me', type: 'symbol', source: 'me',
       layout: { 'icon-image': 'player', 'icon-rotate': ['get', 'rot'], 'icon-rotation-alignment': 'map',
         'icon-pitch-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true,
         'icon-size': ['interpolate', ['linear'], ['zoom'], 10, 0.8, 17, 1.25] } });
+    paintRide();
     refreshSpots(); refreshReports(); drawMe(); drawWaypoint();
     emit('style');
   }
@@ -254,6 +276,8 @@
   function spotMenu(lngLat) {
     var box = el('div', 'pop');
     box.appendChild(el('b', null, 'This spot'));
+    var addr = addressAt({ lat: lngLat.lat, lon: lngLat.lng });
+    if (addr) box.appendChild(el('div', 'small', addr));
     var bs = el('div', 'btns');
     var g = el('button', 'btn', 'Route here');
     g.onclick = function () { pop.remove(); R.route.to({ lat: lngLat.lat, lon: lngLat.lng, name: 'the pin' }); };
@@ -282,6 +306,72 @@
     me.setData(fc([{ type: 'Feature', geometry: { type: 'Point', coordinates: [S.pos.lon, S.pos.lat] }, properties: { rot: S.heading || 0 } }]));
     acc.setData(fc(S.acc && S.acc > 8 ? [circle(S.pos, Math.min(S.acc, 2000))] : []));
     drawWaypoint();
+    streetLabel();
+  }
+
+  // ---------- "You are on" street label and addresses (added Dec 13) ----------
+  // Uses the street names and house numbers inside the map tiles already on the phone, so it also works offline.
+  function local(o) { var k = Math.cos(o.lat * RAD); return function (lon, lat) { return [(lon - o.lon) * 111320 * k, (lat - o.lat) * 110540]; }; }
+  function segDist(p, a, b) {
+    var dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy, t = L ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L)) : 0;
+    var x = a[0] + t * dx - p[0], y = a[1] + t * dy - p[1];
+    return { d: Math.sqrt(x * x + y * y), brg: (Math.atan2(dx, dy) / RAD + 360) % 360 };
+  }
+  function nearestStreet(at, heading, maxM) {
+    var feats = [];
+    try { feats = map.querySourceFeatures('omt', { sourceLayer: 'transportation_name' }); } catch (e) { return null; }
+    var tr = local(at), best = null;
+    feats.forEach(function (f) {
+      var name = f.properties && (f.properties['name:en'] || f.properties.name || f.properties.ref); if (!name) return;
+      var g = f.geometry, lines = g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : [];
+      lines.forEach(function (ln) {
+        for (var i = 1; i < ln.length; i++) {
+          var r = segDist([0, 0], tr(ln[i - 1][0], ln[i - 1][1]), tr(ln[i][0], ln[i][1]));
+          if (r.d > maxM) continue;
+          // while moving, prefer the street that runs the way you are going
+          var score = r.d + (heading != null ? Math.min(angDiff(r.brg, heading), angDiff((r.brg + 180) % 360, heading)) / 3 : 0);
+          if (!best || score < best.score) best = { name: String(name), d: r.d, score: score };
+        }
+      });
+    });
+    return best;
+  }
+  function nearestNumber(at, maxM) {
+    var feats = [];
+    try { feats = map.querySourceFeatures('omt', { sourceLayer: 'housenumber' }); } catch (e) { return null; }
+    var tr = local(at), best = null;
+    feats.forEach(function (f) {
+      var n = f.properties && f.properties.housenumber, c = f.geometry && f.geometry.coordinates; if (!n || !c || f.geometry.type !== 'Point') return;
+      var q = tr(c[0], c[1]), d = Math.sqrt(q[0] * q[0] + q[1] * q[1]);
+      if (d <= maxM && (!best || d < best.d)) best = { n: String(n), d: d };
+    });
+    return best;
+  }
+  var labelM = null, labelAt = 0;
+  function streetLabel(force) {
+    if (!P.streetLabel || !S.pos) { if (labelM) { labelM.remove(); labelM = null; } return; }
+    if (!labelM) {
+      var box = el('div', 'onst'); box.appendChild(el('small', null, 'You are on')); box.appendChild(el('b')); box.appendChild(el('span', 'addr'));
+      labelM = new maplibregl.Marker({ element: box, anchor: 'bottom', offset: [0, -30], pitchAlignment: 'viewport', rotationAlignment: 'viewport' });
+      labelM.setLngLat([S.pos.lon, S.pos.lat]).addTo(map); labelM._box = box; force = true;
+    }
+    labelM.setLngLat([S.pos.lon, S.pos.lat]);
+    if (!force && Date.now() - labelAt < 1500) return;
+    labelAt = Date.now();
+    var st = nearestStreet(S.pos, S.speed > 2 ? S.heading : null, 40), box2 = labelM._box;
+    box2.hidden = !st;
+    if (!st) return;
+    box2.querySelector('b').textContent = st.name;
+    // house number shows once you are zoomed in close
+    var hn = map.getZoom() >= 16.5 ? nearestNumber(S.pos, 45) : null;
+    box2.querySelector('.addr').textContent = hn ? 'Near ' + hn.n + ' ' + st.name : '';
+  }
+  map.on('zoomend', function () { streetLabel(true); });
+  // address of any spot from the map tiles (for long press)
+  function addressAt(p) {
+    var st = nearestStreet(p, null, 60), hn = nearestNumber(p, 35);
+    if (hn && st) return hn.n + ' ' + st.name;
+    return st ? st.name : '';
   }
 
   function follow(instant) {
@@ -407,10 +497,12 @@
       });
     } catch (e) {}
   }
-  function say(text) {
+  function say(text, kind) {
     if (!P.sound || !P.voice || !('speechSynthesis' in window)) return;
     try {
-      var u = new SpeechSynthesisUtterance(text); u.rate = 1.05; u.lang = 'en-US';
+      var u;
+      if (R.voices && P.voiceStyle && P.voiceStyle !== 'standard') u = R.voices.utter(P.voiceStyle, R.voices.dress(P.voiceStyle, text, kind));
+      else { u = new SpeechSynthesisUtterance(text); u.rate = 1.05; u.lang = 'en-US'; }
       if (speechSynthesis.pending) speechSynthesis.cancel();   // drop a backlog, but let the current line finish
       speechSynthesis.speak(u);
     } catch (e) {}
@@ -473,7 +565,7 @@
     if (best && !(S.cur && S.cur.it.k.threat && !best.it.k.threat)) {   // a camera alert is not replaced by a lesser one
       S.alerted[best.it.id] = Date.now();
       showAlert(best.it, best.d);
-      say((best.it.k.say || best.it.name) + ' ahead, ' + fmtDist(best.d).replace('ft', 'feet').replace('mi', 'miles'));
+      say((best.it.k.say || best.it.name) + ' ahead, ' + fmtDist(best.d).replace('ft', 'feet').replace('mi', 'miles'), 'alert');
     }
     drawStars(Math.min(5, stars), hot);
   }
@@ -568,6 +660,18 @@
       });
       b.appendChild(g);
 
+      // added Dec 13: ride, voice and street label
+      if (R.picker && B.RIDES) {
+        b.appendChild(el('h3', null, 'Your ride (swipe or tap)'));
+        b.appendChild(R.picker.make({ items: rideItems(), selected: P.ride, onPick: setRide }).el);
+      }
+      if (R.picker && R.voices) {
+        b.appendChild(el('h3', null, 'Voice for directions (tap to hear it)'));
+        b.appendChild(R.picker.make({ items: voiceItems(), selected: P.voiceStyle, round: false, fireSame: true,
+          onPick: function (id) { setVoice(id, true); } }).el);
+      }
+      b.appendChild(toggleRow(null, 'Show the street you are on', '', P.streetLabel, function (v) { P.streetLabel = v; save(); streetLabel(true); }));
+
       b.appendChild(el('h3', null, 'Mapped spots from OpenStreetMap (fixed locations)'));
       var counts = {}; R.spots.all().forEach(function (s) { counts[s.kind] = (counts[s.kind] || 0) + 1; });
       Object.keys(KINDS).forEach(function (k) {
@@ -596,12 +700,24 @@
       var off = el('button', 'btn', 'Offline maps');
       off.onclick = function () { R.offline.open(); };
       var intro = el('button', 'btn ghost', 'Show intro again');
-      intro.onclick = function () { closeSheet(); R.intro.show(function () {}); };
+      intro.onclick = function () { closeSheet(); R.intro.show(function () {}, { all: true }); };
       bs.appendChild(off); bs.appendChild(intro);
       var about = el('button', 'btn ghost', 'About the data');
       about.onclick = openAbout;
       bs.appendChild(demo); bs.appendChild(clr); bs.appendChild(about); b.appendChild(bs);
     });
+  }
+
+  function rideItems() {
+    return B.RIDES.map(function (r) { return { id: r.id, name: r.name, art: function (a) { a.appendChild(B.rideCanvas(r.id)); } }; });
+  }
+  function voiceItems() {
+    return R.voices.STYLES.map(function (v) { return { id: v.id, name: v.name, sub: v.blurb }; });
+  }
+  function setVoice(id, sample) {
+    P.voiceStyle = id; save();
+    if (!sample || !('speechSynthesis' in window)) return;
+    try { speechSynthesis.cancel(); var st = R.voices.get(id); speechSynthesis.speak(R.voices.utter(id, st.sample)); } catch (e) {}
   }
 
   function toggleRow(img, name, n, on, cb) {
@@ -722,6 +838,7 @@
     dist: dist, bearing: bearing, angDiff: angDiff, fmtDist: fmtDist, openSheet: openSheet, closeSheet: closeSheet,
     iconCanvas: iconCanvas, visibleSpots: visibleSpots, visibleReports: visibleReports, setWaypoint: setWaypoint,
     drawWaypoint: drawWaypoint, follow: follow, inPreview: inPreview, unlockAudio: unlockAudio,
+    setTheme: setTheme, setRide: setRide, setVoice: setVoice, rideItems: rideItems, voiceItems: voiceItems, addressAt: addressAt,
     center: function () { return S.pos || { lat: map.getCenter().lat, lon: map.getCenter().lng }; } };
 
   // ---------- start ----------

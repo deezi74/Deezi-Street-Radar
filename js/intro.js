@@ -4,6 +4,7 @@
 (function (R) {
   'use strict';
   var KEY = 'rlm:intro:v1';
+  var SETUP_KEY = 'rlm:setup:v1';   // added Dec 13: theme, ride and voice steps after the intro
 
   // Neon street grid shared by the art
   function grid(extra) {
@@ -67,21 +68,96 @@
         '<text x="140" y="29" fill="#fff" font-family="Arial" font-weight="700" font-size="15" text-anchor="middle">2 cameras within 2 mi of you</text></g>') }
   ];
 
-  function needed() { try { return !localStorage.getItem(KEY); } catch (e) { return false; } }
+  function seen(k) { try { return !!localStorage.getItem(k); } catch (e) { return true; } }
+  function mark(k) { try { localStorage.setItem(k, String(Date.now())); } catch (e) {} }
+  function needed() { return !seen(KEY) || !seen(SETUP_KEY); }
 
-  function show(done) {
+  // ---------- setup steps (added Dec 13): theme, ride, voice, with a progress bar on top ----------
+  function setupSteps(box, bar, base, total, finish) {
+    var A = R.app;
+    if (!A || !R.picker || !A.setTheme) { finish(); return; }
+    var B = R.blips, P = A.P, steps = ['theme', 'ride', 'voice'], i = 0;
+    box.classList.add('setup');
+    var stage = document.createElement('div'); stage.className = 'stage';
+    var panel = document.createElement('div'); panel.className = 'spanel';
+    var skip = document.createElement('button'); skip.className = 'skip'; skip.textContent = 'Skip setup';
+    skip.onclick = function () { mark(SETUP_KEY); finish(); };
+    box.appendChild(stage); box.appendChild(panel); box.appendChild(skip);
+    function progress() { bar.style.width = Math.round((base + i + 1) / total * 100) + '%'; }
+    function paint() {
+      progress(); stage.innerHTML = ''; panel.innerHTML = '';
+      var k = steps[i], h = document.createElement('h1'), p = document.createElement('p'), pk, go = document.createElement('button');
+      go.className = 'cont';
+      if (k === 'theme') {
+        h.innerHTML = 'Pick your <em>map look</em>'; p.textContent = 'Swipe to see them all. The map behind changes as you go.';
+        pk = R.picker.make({ pickOnSwipe: true, selected: P.theme,
+          items: RLMStyle.themes.map(function (t) { return { id: t.id, name: t.name, art: function (a) { a.innerHTML = RLMStyle.preview(t.id); } }; }),
+          onPick: function (id) { A.setTheme(id); go.textContent = 'Use ' + name(id); } });
+        go.textContent = 'Use ' + name(P.theme);
+      } else if (k === 'ride') {
+        h.innerHTML = 'Pick your <em>ride</em>'; p.textContent = 'This is you on the map. It turns as you drive.';
+        var big = document.createElement('div'); big.className = 'bigride'; stage.appendChild(big);
+        var showBig = function (id) {
+          var r = B.RIDES.filter(function (x) { return x.id === id; })[0];
+          big.innerHTML = ''; big.style.setProperty('--glow', r && r.glow ? r.glow : 'transparent');
+          big.appendChild(B.rideCanvas(id));
+        };
+        showBig(P.ride);
+        pk = R.picker.make({ pickOnSwipe: true, selected: P.ride, items: A.rideItems(),
+          onPick: function (id) { A.setRide(id); showBig(id); go.textContent = 'This is my ride'; } });
+        go.textContent = 'This is my ride';
+      } else {
+        h.innerHTML = 'Pick a <em>voice</em>'; p.textContent = 'Tap one to hear how it calls your turns.';
+        var vname = function (id) { return R.voices.get(id).name; };
+        pk = R.picker.make({ round: false, fireSame: true, selected: P.voiceStyle, items: A.voiceItems(),
+          onPick: function (id) { A.setVoice(id, true); go.textContent = 'Ride with ' + vname(id); } });
+        go.textContent = 'Ride with ' + vname(P.voiceStyle);
+      }
+      panel.appendChild(h); panel.appendChild(p); panel.appendChild(pk.el);
+      var row = document.createElement('div'); row.className = 'srow';
+      if (i > 0) { var back = document.createElement('button'); back.className = 'later'; back.textContent = 'Back'; back.onclick = function () { i--; paint(); }; row.appendChild(back); }
+      go.onclick = function () {
+        if (i < steps.length - 1) { i++; paint(); return; }
+        mark(SETUP_KEY); finish();
+      };
+      panel.appendChild(go); panel.appendChild(row);
+      setTimeout(function () { go.focus(); }, 50);
+    }
+    function name(id) { var t = RLMStyle.themes.filter(function (x) { return x.id === id; })[0]; return t ? t.name : 'this look'; }
+    paint();
+  }
+
+  function show(done, opts) {
     var box = document.getElementById('intro');
-    box.innerHTML = '';
-    var finished = false;
-    function finish() {
+    box.innerHTML = ''; box.classList.remove('setup');
+    var finished = false, started = false;
+    var onlySetup = !(opts && opts.all) && seen(KEY) && !seen(SETUP_KEY);
+    var total = (onlySetup ? 0 : SLIDES.length) + 3;
+    var top = document.createElement('div'); top.className = 'progress'; var bar = document.createElement('i'); top.appendChild(bar);
+    function start() { if (started) return; started = true; done(); }   // GPS starts once, when location is asked
+    function close() {
       if (finished) return; finished = true;
-      try { localStorage.setItem(KEY, String(Date.now())); } catch (e) {}
-      box.hidden = true; box.innerHTML = '';
-      done();
+      box.hidden = true; box.innerHTML = ''; box.classList.remove('setup');
+      start();
+    }
+    function finish() {
+      mark(KEY);
+      if (seen(SETUP_KEY) && !(opts && opts.all)) { close(); return; }
+      // after the intro's last screen: start GPS (location prompt), then the setup steps
+      start();
+      box.innerHTML = ''; box.appendChild(top);
+      setupSteps(box, bar, onlySetup ? 0 : SLIDES.length, total, close);
+    }
+    function skipAll() { mark(KEY); mark(SETUP_KEY); close(); }
+    if (onlySetup) {
+      start();   // location was allowed before; show the map behind the setup
+      box.hidden = false; box.appendChild(top);
+      setupSteps(box, bar, 0, total, close);
+      return;
     }
     var brand = document.createElement('div'); brand.className = 'brandmark'; brand.textContent = 'STREET RADAR';
     var skip = document.createElement('button'); skip.className = 'skip'; skip.textContent = 'Skip';
-    skip.onclick = finish;
+    skip.onclick = skipAll;
     var track = document.createElement('div'); track.className = 'slides';
     SLIDES.forEach(function (sl, i) {
       var d = document.createElement('section'); d.className = 'slide';
@@ -96,12 +172,13 @@
     var later = document.createElement('button'); later.className = 'later'; later.textContent = 'Not now'; later.hidden = true;
     later.onclick = finish;   // GPS still starts; the browser asks for location itself
     foot.appendChild(dots); foot.appendChild(cont); foot.appendChild(later);
-    box.appendChild(brand); box.appendChild(skip); box.appendChild(track); box.appendChild(foot);
+    box.appendChild(top); box.appendChild(brand); box.appendChild(skip); box.appendChild(track); box.appendChild(foot);
     box.hidden = false;
 
     var idx = 0;
     function paint() {
       [].forEach.call(dots.children, function (d, i) { d.className = i === idx ? 'on' : ''; });
+      bar.style.width = Math.round((idx + 1) / total * 100) + '%';
       var last = idx === SLIDES.length - 1;
       cont.textContent = last ? 'Allow location' : 'Continue';
       later.hidden = !last; skip.hidden = last;
@@ -117,8 +194,9 @@
     };
     document.addEventListener('keydown', function k(e) {
       if (box.hidden) { document.removeEventListener('keydown', k); return; }
+      if (box.classList.contains('setup')) return;
       if (e.key === 'ArrowRight') cont.onclick();
-      if (e.key === 'Escape') finish();
+      if (e.key === 'Escape') skipAll();
     });
     paint();
     setTimeout(function () { cont.focus(); }, 50);

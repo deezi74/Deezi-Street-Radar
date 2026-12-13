@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Deezi Street Radar</title>
-<meta name="claude:search" content="A GTA-style street map for real driving. It follows your phone's GPS with an arrow like a game minimap, shows police stations and speed, red-light and plate-reader cameras from OpenStreetMap, and lets drivers report police, accidents, cameras, road work and hazards. Routes with turn-by-turn voice, a camera count for the route, camera-ahead alerts with your speed and the limit, a voice co-pilot, offline Coast maps, quick finds for food, hotels and coffee, and 2D, 3D and satellite views.">
+<meta name="claude:search" content="A GTA-style street map for real driving. It follows your phone's GPS with an arrow like a game minimap, shows police stations and speed, red-light and plate-reader cameras from OpenStreetMap, and lets drivers report police, accidents, cameras, road work and hazards. Routes with turn-by-turn voice, a camera count for the route, camera-ahead alerts with your speed and the limit, a voice co-pilot, offline Coast maps, quick finds for food, hotels, coffee and gas with prices, 2D, 3D and satellite views, eight map themes, rides to pick, voice styles, a street label and house numbers.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="theme-color" content="#14171c">
 <meta name="mobile-web-app-capable" content="yes">
@@ -11,8 +11,8 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="vendor/maplibre-gl.css?v=20261212d">
-<link rel="stylesheet" href="css/app.css?v=20261212d">
+<link rel="stylesheet" href="vendor/maplibre-gl.css?v=20261213a">
+<link rel="stylesheet" href="css/app.css?v=20261213a">
 </head>
 <body data-theme="night">
 <div id="map" aria-label="Map"></div>
@@ -27,6 +27,7 @@
   <button class="chip" data-chip="food"><i style="background:#ff7a2f"><svg viewBox="0 0 24 24"><path d="M7 3v8M5 3v5a2 2 0 0 0 4 0V3M7 11v10M16 3c-2 0-3 3-3 6s1 4 3 4v8"/></svg></i>Restaurant</button>
   <button class="chip" data-chip="hotel"><i style="background:#5b6cff"><svg viewBox="0 0 24 24"><path d="M3 18V7M3 14h18v4M21 14v-2a3 3 0 0 0-3-3h-7v5"/><circle cx="7" cy="11" r="1.6"/></svg></i>Hotel</button>
   <button class="chip" data-chip="coffee"><i style="background:#a84dd6"><svg viewBox="0 0 24 24"><path d="M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM16 10h2a2.5 2.5 0 0 1 0 5h-2M8 3v3M12 3v3"/></svg></i>Coffee</button>
+  <button class="chip" data-chip="gas"><i style="background:#f5b800"><svg viewBox="0 0 24 24"><path d="M5 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16M3 21h14M7 8h6M15 10h2a2 2 0 0 1 2 2v4a1.5 1.5 0 0 0 3 0V8l-3-3"/></svg></i>Gas</button>
 </div>
 
 <div id="turn" hidden aria-live="polite"><span id="turnIcon"></span><div><b id="turnDist"></b><span id="turnText"></span></div></div>
@@ -81,18 +82,21 @@
 <div id="intro" hidden></div>
 <div id="dl" hidden role="status"></div>
 
-<script src="js/config.js?v=20261212d"></script>
-<script src="vendor/maplibre-gl.js?v=20261212d"></script>
-<script src="js/style.js?v=20261212d"></script>
-<script src="js/blips.js?v=20261212d"></script>
-<script src="js/verified.js?v=20261212d"></script>
-<script src="js/spots.js?v=20261212d"></script>
-<script src="js/reports.js?v=20261212d"></script>
-<script src="js/intro.js?v=20261212d"></script>
-<script src="js/app.js?v=20261212d"></script>
-<script src="js/route.js?v=20261212d"></script>
-<script src="js/copilot.js?v=20261212d"></script>
-<script src="js/chips.js?v=20261212d"></script>
-<script src="js/offline.js?v=20261212d"></script>
+<script src="js/config.js?v=20261213a"></script>
+<script src="vendor/maplibre-gl.js?v=20261213a"></script>
+<script src="js/style.js?v=20261213a"></script>
+<script src="js/blips.js?v=20261213a"></script>
+<script src="js/verified.js?v=20261213a"></script>
+<script src="js/spots.js?v=20261213a"></script>
+<script src="js/reports.js?v=20261213a"></script>
+<script src="js/voices.js?v=20261213a"></script>
+<script src="js/picker.js?v=20261213a"></script>
+<script src="js/gas.js?v=20261213a"></script>
+<script src="js/intro.js?v=20261213a"></script>
+<script src="js/app.js?v=20261213a"></script>
+<script src="js/route.js?v=20261213a"></script>
+<script src="js/copilot.js?v=20261213a"></script>
+<script src="js/chips.js?v=20261213a"></script>
+<script src="js/offline.js?v=20261213a"></script>
 </body>
 </html>

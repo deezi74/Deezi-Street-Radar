@@ -1,10 +1,13 @@
 # Publishes the app to GitHub Pages on every push to main.
+# Also runs each Tuesday to refresh the weekly Gulf Coast gas price (data/gas-average.json).
 # Turn on Pages first: repo Settings > Pages > Source: GitHub Actions.
 name: Deploy to GitHub Pages
 on:
   push:
     branches: [main]
   workflow_dispatch:
+  schedule:
+    - cron: '17 15 * * 2'
 permissions:
   contents: read
   pages: write
@@ -20,6 +23,9 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - name: Refresh weekly gas price (EIA data via FRED; keeps the saved copy if it fails)
+        continue-on-error: true
+        run: python3 .github/gas_average.py data/gas-average.json
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
