@@ -23,7 +23,7 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      - name: Refresh weekly gas price (EIA data via FRED; keeps the saved copy if it fails)
+      - name: Refresh weekly gas price (EIA, backup FRED; keeps the saved copy if both fail)
         continue-on-error: true
         run: python3 .github/gas_average.py data/gas-average.json
       - uses: actions/configure-pages@v5

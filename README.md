@@ -159,7 +159,7 @@ Offline you get the street map at full detail, labels, cameras and police spots,
 - **You are on:** a label above your marker with the street name, and the house number when you are zoomed in close. Turn it off in Settings. It reads names from the map tiles, so it works offline too.
 - **Addresses:** house numbers appear on the map at zoom 17 and closer. Long press a spot to see its address.
 - **Gas:** the Gas chip lists nearby stations from OpenStreetMap, shows the weekly Gulf Coast regular price (U.S. Energy Information Administration, region PADD 3, which includes Mississippi; there is no Mississippi-only weekly figure), and lets drivers add the price they see at a station. Station prices stay on the phone until Firebase sharing is set up (same as reports; `firestore.rules` now has a `gasprices` section to publish). No free live feed of every station's price exists in the U.S.
-- **Weekly price refresh:** the Pages workflow runs each Tuesday and on every push, and writes `data/gas-average.json` from the EIA series on FRED (`.github/gas_average.py`). If that fetch fails, the saved file is kept.
+- **Weekly price refresh:** the Pages workflow runs each Tuesday and on every push, and writes `data/gas-average.json` from EIA's weekly history page, with the FRED copy as a backup (`.github/gas_average.py`). If that fetch fails, the saved file is kept.
 
 ## Ideas for later
 
