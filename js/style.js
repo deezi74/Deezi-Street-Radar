@@ -111,6 +111,9 @@
     west: ['#f0c98a', '#e8b36a'], waste: ['#1c2210', '#6a7a20'],
     holiday: ['#07121f', '#2a4a6a'], street: ['#cfe6ff', '#f4f8ff']
   };
+  // neon outline color for buildings in each look (added Dec 14)
+  var BLDG_GLOW = { night: '#ff3df2', vice: '#2ff3e0', classic: '#c9d1da', day: '#9c9282', west: '#6b4a26',
+    waste: '#b6ff3a', holiday: '#ffd166', street: '#b9bec6' };
   function isLight(theme) { var t = THEMES.filter(function (x) { return x.id === theme; })[0]; return t ? !t.dark : false; }
 
   function cls(list) { return ['match', ['get', 'class'], list, true, false]; }
@@ -167,6 +170,17 @@
     layers.push({ id: 'buildings-flat', type: 'fill', source: 'omt', 'source-layer': 'building', minzoom: 13,
       layout: { visibility: threeD ? 'none' : 'visible' },
       paint: { 'fill-color': p.bldg, 'fill-outline-color': p.bldgLine } });
+
+    // glowing building outlines, so buildings stand out on every look (added Dec 14)
+    var bg = BLDG_GLOW[theme] || '#ff3df2';
+    if (!isLight(theme)) {
+      layers.push({ id: 'buildings-glow', type: 'line', source: 'omt', 'source-layer': 'building', minzoom: 14,
+        paint: { 'line-color': bg, 'line-width': ['interpolate', ['linear'], ['zoom'], 14, 2, 18, 6], 'line-blur': 3,
+          'line-opacity': ['interpolate', ['linear'], ['zoom'], 14, 0.15, 16, 0.4] } });
+    }
+    layers.push({ id: 'buildings-line', type: 'line', source: 'omt', 'source-layer': 'building', minzoom: 14,
+      paint: { 'line-color': bg, 'line-width': ['interpolate', ['linear'], ['zoom'], 14, 0.6, 18, 1.8],
+        'line-opacity': ['interpolate', ['linear'], ['zoom'], 14, 0.45, 16, 0.95] } });
 
     // road casings, then roads
     ROADS.forEach(function (r) {
@@ -259,7 +273,7 @@
 
     if (sat) {
       var hideIds = { 'landuse-resid': 1, 'landcover-wood': 1, 'landcover-grass': 1, 'landcover-sand': 1, park: 1, water: 1,
-        aeroway: 1, 'buildings-flat': 1, 'buildings-3d': 1 };
+        aeroway: 1, 'buildings-flat': 1, 'buildings-3d': 1, 'buildings-glow': 1, 'buildings-line': 1 };
       layers.forEach(function (l) {
         if (hideIds[l.id]) { l.layout = l.layout || {}; l.layout.visibility = 'none'; }
         else if (l.type === 'line' && /^road-(case-)?(path|service|minor)$/.test(l.id)) { l.paint['line-opacity'] = 0.35; }
@@ -305,7 +319,7 @@
       road('M80 -5 L66 105', p.motorway, 6) + '</svg>';
   }
 
-  var api = { build: build, preview: preview, isLight: isLight, palettes: PALETTES, themes: THEMES, TILES: TILES, GLYPHS: GLYPHS,
+  var api = { build: build, preview: preview, isLight: isLight, bldgGlow: function (t) { return BLDG_GLOW[t] || '#ff3df2'; }, palettes: PALETTES, themes: THEMES, TILES: TILES, GLYPHS: GLYPHS,
     FONTS: ['Noto Sans Regular', 'Noto Sans Bold', 'Noto Sans Italic'] };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RLMStyle = api;

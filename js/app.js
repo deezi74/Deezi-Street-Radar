@@ -114,7 +114,7 @@
       map.setPaintProperty('me-glow', 'circle-opacity', r.glow ? 0.45 : 0);
     }
   }
-  function setRide(id) { P.ride = id; save(); paintRide(); }
+  function setRide(id) { P.ride = id; save(); paintRide(); emit('ride'); }
 
   function addOverlays() {
     addImages();
@@ -364,13 +364,15 @@
     box2.querySelector('b').textContent = st.name;
     // house number shows once you are zoomed in close
     var hn = map.getZoom() >= 16.5 ? nearestNumber(S.pos, 45) : null;
-    box2.querySelector('.addr').textContent = hn ? 'Near ' + hn.n + ' ' + st.name : '';
+    var sa = !hn && map.getZoom() >= 16.5 && R.buildings ? R.buildings.addressAt(S.pos, 45) : null;   // state address records
+    box2.querySelector('.addr').textContent = hn ? 'Near ' + hn.n + ' ' + st.name : sa ? 'Near ' + sa : '';
   }
   map.on('zoomend', function () { streetLabel(true); });
   // address of any spot from the map tiles (for long press)
   function addressAt(p) {
     var st = nearestStreet(p, null, 60), hn = nearestNumber(p, 35);
     if (hn && st) return hn.n + ' ' + st.name;
+    var sa = R.buildings && R.buildings.addressAt(p, 35); if (sa) return sa;
     return st ? st.name : '';
   }
 
@@ -671,6 +673,7 @@
           onPick: function (id) { setVoice(id, true); } }).el);
       }
       b.appendChild(toggleRow(null, 'Show the street you are on', '', P.streetLabel, function (v) { P.streetLabel = v; save(); streetLabel(true); }));
+      if (R.rides3d && R.rides3d.set) b.appendChild(toggleRow(null, '3D rides (turn off on a slow phone)', '', P.rides3d !== false, function (v) { R.rides3d.set(v); }));
 
       b.appendChild(el('h3', null, 'Mapped spots from OpenStreetMap (fixed locations)'));
       var counts = {}; R.spots.all().forEach(function (s) { counts[s.kind] = (counts[s.kind] || 0) + 1; });
@@ -797,7 +800,7 @@
       map.setLayoutProperty('buildings-flat', 'visibility', P.threeD ? 'none' : 'visible');
     }
     map.easeTo({ pitch: viewPitch(), zoom: v === '3d' && map.getZoom() < 15.5 ? 16 : map.getZoom(), duration: 700 });
-    paintButtons();
+    paintButtons(); emit('view');
     if (v === 'sat' && !navigator.onLine) toast('Satellite photos need a signal. Downloaded areas show the street map.');
   }
   function setMode(m) {

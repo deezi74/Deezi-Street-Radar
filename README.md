@@ -161,6 +161,11 @@ Offline you get the street map at full detail, labels, cameras and police spots,
 - **Gas:** the Gas chip lists nearby stations from OpenStreetMap, shows the weekly Gulf Coast regular price (U.S. Energy Information Administration, region PADD 3, which includes Mississippi; there is no Mississippi-only weekly figure), and lets drivers add the price they see at a station. Station prices stay on the phone until Firebase sharing is set up (same as reports; `firestore.rules` now has a `gasprices` section to publish). No free live feed of every station's price exists in the U.S.
 - **Weekly price refresh:** the Pages workflow runs each Tuesday and on every push, and writes `data/gas-average.json` from EIA's weekly history page, with the FRED copy as a backup (`.github/gas_average.py`). If that fetch fails, the saved file is kept.
 
+## Buildings and 3D rides (added Dec 14, 2026)
+
+- **Buildings on every theme:** buildings now have glowing outlines in each look. OpenStreetMap is missing many buildings on the Mississippi Coast, so where the map tiles have few, the app loads the state's building footprints (Microsoft footprints published by MARIS, ODbL) from the Mississippi DEQ map server for the area on screen, at zoom 15 and closer. They draw flat in 2D and raised in 3D, and their street addresses show at zoom 17 and closer. Only the address field is requested, never owner names. Satellite view shows the real photos instead.
+- **3D rides:** each ride is a small low-poly 3D model drawn with WebGL right on the map. It turns with your heading, tilts with the 3D camera, hides behind 3D buildings and keeps the same size on screen at any zoom, with a colored ring under it. Settings > 3D rides turns it off on a slow phone. If 3D can't start, the flat ride pictures show as before.
+
 ## Ideas for later
 
 - Offline routing (a routing engine running on the phone).
