@@ -32,6 +32,13 @@ class DriveService : Service() {
             if (Build.VERSION.SDK_INT >= 29) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
             else startForeground(1, n)
         } catch (_: Exception) {
+            // Android said no to running GPS in the background here. A service that was asked to start
+            // must still show itself once, or Android closes the app, so show it briefly and stop.
+            try {
+                if (Build.VERSION.SDK_INT >= 29) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+                else startForeground(1, n)
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            } catch (_: Exception) {}
             stopSelf()
         }
         return START_NOT_STICKY

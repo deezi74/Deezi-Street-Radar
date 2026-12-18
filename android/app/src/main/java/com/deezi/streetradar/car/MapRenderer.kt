@@ -99,6 +99,11 @@ class MapRenderer(private val ctx: CarContext) : SurfaceCallback {
                 m.uiSettings.setCompassEnabled(false)
                 m.setMinZoomPreference(3.0)
                 m.setMaxZoomPreference(19.5)
+                val l = Drive.loc
+                // until GPS answers, start over the Mississippi Coast
+                m.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder()
+                    .target(if (l != null) LatLng(l.latitude, l.longitude) else LatLng(30.31, -89.33))
+                    .zoom(if (l != null) 15.5 else 10.5).build()))
                 loadStyle(force = true)
             }
             Drive.addListener(listener)
