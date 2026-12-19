@@ -97,21 +97,16 @@ class MainActivity : Activity() {
         t.setPadding(48, 32, 48, 16)
         t.textSize = 15f
         t.text = """
-            Street Radar shows on your car screen when you plug in. Because this app was installed by hand (not from the Play Store), Android Auto hides it until you turn on one setting, once:
+            Street Radar shows on your car screen when you plug in, but Android Auto only lists map apps like this one when they were installed from Google Play. Its "Unknown sources" setting does not cover them.
 
-            1. On this phone open Settings, search "Android Auto" and open it.
-            2. Scroll down and tap "Version" 10 times, then tap OK to turn on developer settings.
-            3. Tap the 3-dot menu (top right) > Developer settings.
-            4. Turn on "Unknown sources".
-            5. Plug into the car. Street Radar is in the car's app list (you can drag it to the front with "Customize launcher" in Android Auto settings).
+            To use it in the car, install Street Radar from your own private Google Play internal test (no public listing), or put this app on an Android-based radio directly.
 
             Location must be allowed for this app ("Allow all the time" is not needed).
         """.trimIndent()
         AlertDialog.Builder(this)
             .setTitle("Use it in your car")
             .setView(t)
-            .setPositiveButton("Open Android Auto") { _, _ -> openAndroidAuto() }
-            .setNegativeButton("Close", null)
+                        .setNegativeButton("Close", null)
             .show()
     }
 

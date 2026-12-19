@@ -26,12 +26,13 @@ node android/tools/export-styles.js
 gradle -p android assembleRelease        # Gradle 8.11 or newer
 ```
 
-## Turn it on in Android Auto (once)
-Android Auto hides apps that were not installed from the Play Store until you allow them:
-1. Phone Settings > search "Android Auto" > open it.
-2. Scroll to the bottom and tap **Version** about 10 times, then OK.
-3. Three-dot menu > **Developer settings** > turn on **Unknown sources**.
-4. Plug in. Street Radar is in the car's app list (Android Auto settings > Customize launcher to move it).
+## Getting it onto the car screen
+Android Auto lists apps built with the Android for Cars App Library (like this one) only when they were installed from a
+trusted source such as Google Play. Its "Unknown sources" developer setting does not cover them
+(see https://developer.android.com/training/cars/testing). The private routes are:
+1. Google Play internal testing or internal app sharing: upload `street-radar-unsigned.aab` (signed with the upload key)
+   in Play Console, then install from the Play Store link. No public listing or review.
+2. An Android-based head unit that runs its own apps: install the APK on the head unit itself.
 
 If the car map stays blank, open Settings on the car screen, turn on **Compatibility drawing**, then unplug and plug in again.
 
