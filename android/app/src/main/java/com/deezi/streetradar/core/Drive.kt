@@ -15,8 +15,11 @@ import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 
-/** What is ahead of the car right now. */
-data class Ahead(val spot: Spot, val meters: Double)
+/** What is ahead of the car right now: a mapped spot or a driver report. */
+data class Ahead(val id: String, val label: String, val say: String, val color: Int, val meters: Double) {
+    constructor(spot: Spot, meters: Double) : this(spot.id, spot.kind.label, spot.kind.say ?: spot.kind.label, spot.kind.color, meters)
+    constructor(r: Report, meters: Double) : this("rep-" + r.id, r.type.label + " reported", r.type.say, r.type.color, meters)
+}
 
 /**
  * The shared driving state: GPS position and heading, spots around the car, the road's speed limit
@@ -103,6 +106,7 @@ object Drive {
         Nav.onFix(l.latitude, l.longitude)
         maybeLoadSpots(l)
         maybeLoadLimit(l)
+        Reports.pull(l.latitude, l.longitude)
         checkAhead(l)
         notifyUi()
     }
@@ -222,12 +226,22 @@ object Drive {
                 if (best == null || d < best.meters) best = Ahead(s, d)
             }
         }
+        // shared driver reports (police, accidents, cameras, road work, hazards) ahead of the car
+        val moving = l.hasSpeed() && l.speed > 2f
+        for (r in Reports.alive()) {
+            if (r.mine && System.currentTimeMillis() - r.at < 5 * 60_000) continue // the one you just made
+            val d = Geo.dist(l.latitude, l.longitude, r.lat, r.lon)
+            if (d > 800 || d < 15) continue
+            if (moving && Geo.angleDiff(heading, Geo.bearing(l.latitude, l.longitude, r.lat, r.lon)) > 30) continue
+            if (!moving && d > 250) continue
+            if (best == null || d < best.meters) best = Ahead(r, d)
+        }
         ahead = best
         val b = best ?: return
         val now = System.currentTimeMillis()
-        if (b.meters < 520 && now - (warned[b.spot.id] ?: 0L) > 10 * 60_000) {
-            warned[b.spot.id] = now
-            Voice.say("${b.spot.kind.say ?: b.spot.kind.label} ahead, ${Geo.spoken(b.meters)}.")
+        if (b.meters < 520 && now - (warned[b.id] ?: 0L) > 10 * 60_000) {
+            warned[b.id] = now
+            Voice.say("${b.say} ahead, ${Geo.spoken(b.meters)}.")
         }
     }
 }

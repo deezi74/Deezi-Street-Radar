@@ -85,6 +85,9 @@ class MapScreen(ctx: CarContext, private val renderer: MapRenderer) : Screen(ctx
             strip.addAction(Action.Builder().setIcon(icon("radar")).setTitle("Places")
                 .setOnClickListener { screenManager.push(PlacesScreen(carContext)) }.build())
         }
+        // one-tap driver report, shared with everyone using Street Radar (needs location, so only once it's allowed)
+        if (perm) strip.addAction(Action.Builder().setTitle("Report")
+            .setOnClickListener { screenManager.push(ReportScreen(carContext)) }.build())
         strip.addAction(Action.Builder().setTitle("Settings")
             .setOnClickListener { screenManager.push(SettingsScreen(carContext, renderer)) }.build())
         b.setActionStrip(strip.build())

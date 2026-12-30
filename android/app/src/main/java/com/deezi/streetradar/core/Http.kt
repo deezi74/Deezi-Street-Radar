@@ -16,9 +16,11 @@ object Http {
         return open(url, timeoutMs, body)
     }
 
+    fun postJson(url: String, json: String, timeoutMs: Int = 15000): String = open(url, timeoutMs, json, "application/json")
+
     fun enc(s: String): String = URLEncoder.encode(s, "UTF-8")
 
-    private fun open(url: String, timeoutMs: Int, body: String?): String {
+    private fun open(url: String, timeoutMs: Int, body: String?, type: String = "application/x-www-form-urlencoded"): String {
         val c = URL(url).openConnection() as HttpURLConnection
         try {
             c.connectTimeout = timeoutMs
@@ -28,7 +30,7 @@ object Http {
             if (body != null) {
                 c.requestMethod = "POST"
                 c.doOutput = true
-                c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+                c.setRequestProperty("Content-Type", type)
                 c.outputStream.use { it.write(body.toByteArray()) }
             }
             val code = c.responseCode

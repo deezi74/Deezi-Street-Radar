@@ -13,7 +13,7 @@ import com.deezi.streetradar.core.*
 class PlacesScreen(ctx: CarContext) : Screen(ctx) {
     override fun onGetTemplate(): Template {
         val list = ItemList.Builder()
-        list.addItem(Row.Builder().setTitle("Radar: cameras and police near you")
+        list.addItem(Row.Builder().setTitle("Radar: cameras, police and reports near you")
             .setOnClickListener { screenManager.push(RadarListScreen(carContext)) }.setBrowsable(true).build())
         for (c in Places.Category.values()) {
             list.addItem(Row.Builder().setTitle(c.title)
@@ -58,13 +58,25 @@ class NearbyScreen(ctx: CarContext, private val cat: Places.Category) : Screen(c
 class RadarListScreen(ctx: CarContext) : Screen(ctx) {
     override fun onGetTemplate(): Template {
         val l = Drive.loc
-        val list = ItemList.Builder().setNoItemsMessage(if (l == null) "Waiting for GPS" else "No cameras or police stations within 2 miles")
+        val list = ItemList.Builder().setNoItemsMessage(if (l == null) "Waiting for GPS" else "No cameras, police or reports within 2 miles")
         if (l != null) {
+            // driver reports first, nearest first; tap one to say if it's still there
+            Reports.alive()
+                .map { Pair(it, Geo.dist(l.latitude, l.longitude, it.lat, it.lon)) }
+                .filter { it.second < 3219 }
+                .sortedBy { it.second }
+                .take(3)
+                .forEach { (r, d) ->
+                    list.addItem(Row.Builder().setTitle("${r.type.label} reported")
+                        .addText(Geo.fmt(d) + " · tap if it's gone")
+                        .setOnClickListener { screenManager.push(ReportCheckScreen(carContext, r, d)) }
+                        .build())
+                }
             Drive.spots.filter { !it.kind.other || Prefs.showOther }
                 .map { Pair(it, Geo.dist(l.latitude, l.longitude, it.lat, it.lon)) }
                 .filter { it.second < 3219 }
                 .sortedBy { it.second }
-                .take(6)
+                .take(6 - Reports.alive().count { Geo.dist(l.latitude, l.longitude, it.lat, it.lon) < 3219 }.coerceAtMost(3))
                 .forEach { (s, d) ->
                     list.addItem(Row.Builder().setTitle(s.kind.label)
                         .addText(Geo.fmt(d) + if (s.name != s.kind.label) " · " + s.name else "")

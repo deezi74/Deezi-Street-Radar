@@ -10,9 +10,12 @@ Street Radar shows on the car screen through Android Auto as a navigation app.
 - Camera-ahead banner with the distance counting down, spoken alert, your speed and the road's posted limit.
 - Search (place or address), Places (gas, restaurants, coffee, hotels, police stations, radar list within 2 miles), recent places.
 - Routes with the turn card, spoken turns, reroute when you leave the route, arrival time, and a camera count for the route.
+- Shared driver reports (police, accident, camera, road work, hazard), the same ones the website shows: they show on
+  the map, the camera-ahead banner and voice warn about them, the **Report** button adds one where the car is, and the
+  Radar list lets you mark one "not there". They use the Firebase project in `js/config.js` (Firestore REST, no SDK).
 - "Hey Google, navigate to ..." can hand the address to Street Radar when it is picked as the navigation app.
 
-Left out on the car for now: driver reports, gas prices, 3D ride models, voice personalities, intro screens and offline map downloads.
+Left out on the car for now: gas prices, 3D ride models, voice personalities, intro screens and offline map downloads.
 
 ## Build
 GitHub Actions (`.github/workflows/android.yml`) builds it on every change to `android/` or `js/style.js`, and keeps the

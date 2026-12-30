@@ -37,6 +37,20 @@ object Icons {
         }
     }
 
+    /** Driver report marker: a colored diamond-topped pin with the report's first letter, like the web app's report blips. */
+    fun report(t: ReportType, size: Int = 76): Bitmap = bmp(size) { c, s ->
+        val r = s / 2f
+        val rect = android.graphics.RectF(s * 0.08f, s * 0.08f, s * 0.92f, s * 0.92f)
+        c.drawRoundRect(rect, s * 0.22f, s * 0.22f, paint(0xCC000000.toInt()))
+        val inner = android.graphics.RectF(s * 0.13f, s * 0.13f, s * 0.87f, s * 0.87f)
+        c.drawRoundRect(inner, s * 0.18f, s * 0.18f, paint(t.color))
+        c.drawRoundRect(inner, s * 0.18f, s * 0.18f, paint(Color.WHITE, s * 0.05f))
+        val p = paint(if (t == ReportType.ROADWORK || t == ReportType.CAMERA) Color.BLACK else Color.WHITE)
+        p.textSize = s * 0.42f; p.textAlign = Paint.Align.CENTER; p.typeface = Typeface.DEFAULT_BOLD
+        val letter = when (t) { ReportType.POLICE -> "P"; ReportType.ACCIDENT -> "!"; ReportType.CAMERA -> "C"; ReportType.ROADWORK -> "W"; ReportType.HAZARD -> "H" }
+        c.drawText(letter, r, r + s * 0.15f, p)
+    }
+
     private fun star(c: Canvas, cx: Float, cy: Float, rad: Float, p: Paint) {
         val path = Path()
         for (i in 0 until 10) {

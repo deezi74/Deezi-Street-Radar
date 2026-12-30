@@ -58,6 +58,7 @@ class MapRenderer(private val ctx: CarContext) : SurfaceCallback {
         private set
     private var zoomOffset = 0.0
     private var lastSpots: List<Spot>? = null
+    private var lastReports: List<Report>? = null
     private var lastShowOther = false
     private var lastRoute: Route? = null
     private var lastDest: Place? = null
@@ -166,7 +167,7 @@ class MapRenderer(private val ctx: CarContext) : SurfaceCallback {
         try { pres?.dismiss() } catch (_: Exception) {}
         try { vd?.release() } catch (_: Exception) {}
         mapView = null; map = null; style = null; pres = null; vd = null; styleKey = ""
-        hud = null; lastSpots = null; lastRoute = null; lastDest = null
+        hud = null; lastSpots = null; lastReports = null; lastRoute = null; lastDest = null
     }
 
     // ---------- style ----------
@@ -183,7 +184,7 @@ class MapRenderer(private val ctx: CarContext) : SurfaceCallback {
         val st = JSONObject(json)
         val src = st.getJSONObject("sources")
         val empty = { JSONObject().put("type", "geojson").put("data", JSONObject().put("type", "FeatureCollection").put("features", JSONArray())) }
-        for (id in listOf("sr-route", "sr-spots", "sr-dest", "sr-me")) src.put(id, empty())
+        for (id in listOf("sr-route", "sr-spots", "sr-reports", "sr-dest", "sr-me")) src.put(id, empty())
         val layers = st.getJSONArray("layers")
         val lw = { a: Double, b: Double, c: Double -> JSONArray("[\"interpolate\",[\"linear\"],[\"zoom\"],10,$a,16,$b,19,$c]") }
         layers.put(JSONObject("""{"id":"sr-route-case","type":"line","source":"sr-route","layout":{"line-cap":"round","line-join":"round"},"paint":{"line-color":"#1b0530","line-opacity":0.85}}""")
@@ -191,6 +192,7 @@ class MapRenderer(private val ctx: CarContext) : SurfaceCallback {
         layers.put(JSONObject("""{"id":"sr-route","type":"line","source":"sr-route","layout":{"line-cap":"round","line-join":"round"},"paint":{"line-color":"#c04dff"}}""")
             .also { it.getJSONObject("paint").put("line-width", lw(3.0, 9.0, 18.0)) })
         layers.put(JSONObject("""{"id":"sr-spots","type":"symbol","source":"sr-spots","layout":{"icon-image":["get","icon"],"icon-allow-overlap":true,"icon-ignore-placement":true,"icon-size":["interpolate",["linear"],["zoom"],9,0.35,14,0.6,18,0.85]}}"""))
+        layers.put(JSONObject("""{"id":"sr-reports","type":"symbol","source":"sr-reports","layout":{"icon-image":["get","icon"],"icon-allow-overlap":true,"icon-ignore-placement":true,"icon-size":["interpolate",["linear"],["zoom"],9,0.4,14,0.65,18,0.9]}}"""))
         layers.put(JSONObject("""{"id":"sr-dest","type":"symbol","source":"sr-dest","layout":{"icon-image":"sr-dest","icon-anchor":"bottom","icon-allow-overlap":true,"icon-ignore-placement":true,"icon-size":0.8}}"""))
         layers.put(JSONObject("""{"id":"sr-me","type":"symbol","source":"sr-me","layout":{"icon-image":"sr-me","icon-rotate":["get","b"],"icon-rotation-alignment":"map","icon-pitch-alignment":"map","icon-allow-overlap":true,"icon-ignore-placement":true,"icon-size":0.8}}"""))
 
@@ -198,6 +200,8 @@ class MapRenderer(private val ctx: CarContext) : SurfaceCallback {
             .withImage("sr-me", Icons.meArrow())
             .withImage("sr-dest", Icons.waypoint())
         Kind.values().forEach { k -> b.withImage(k.icon, Icons.spot(k)) }
+        ReportType.values().forEach { t -> b.withImage(t.icon, Icons.report(t)) }
+        lastReports = null
         lastSpots = null; lastRoute = null; lastDest = null
         m.setStyle(b) { s -> style = s; refresh() }
     }
@@ -291,6 +295,10 @@ class MapRenderer(private val ctx: CarContext) : SurfaceCallback {
                 lastSpots = Drive.spots; lastShowOther = Prefs.showOther
                 s.getSourceAs<GeoJsonSource>("sr-spots")?.setGeoJson(Spots.toGeoJson(Drive.spots, Prefs.showOther))
             }
+            if (lastReports !== Reports.list) {
+                lastReports = Reports.list
+                s.getSourceAs<GeoJsonSource>("sr-reports")?.setGeoJson(Reports.toGeoJson())
+            }
             val r = Nav.route
             if (r !== lastRoute) {
                 lastRoute = r
@@ -341,8 +349,8 @@ class MapRenderer(private val ctx: CarContext) : SurfaceCallback {
             if (a == null) it.visibility = View.GONE
             else {
                 it.visibility = View.VISIBLE
-                it.text = "${a.spot.kind.label} ahead · ${Geo.fmt(a.meters)}"
-                it.background = bg(a.spot.kind.color, dp(14f).toFloat(), dp(3f), Color.WHITE)
+                it.text = "${a.label} ahead · ${Geo.fmt(a.meters)}"
+                it.background = bg(a.color, dp(14f).toFloat(), dp(3f), Color.WHITE)
             }
         }
         pillView?.let {
